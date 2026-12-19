@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 DEFAULT_JOURNAL_DB_PATH = Path(__file__).resolve().with_name("swing_journal.db")
-CURRENT_SCHEMA_VERSION = 1
+CURRENT_SCHEMA_VERSION = 2
 
 
 @dataclass(frozen=True)
@@ -86,6 +86,11 @@ class TradePlanDTO:
     note: str
     created_at: str
 
+@dataclass(frozen=True)
+class CalendarEventDTO:
+    label: str
+    event_date: str  # YYYY-MM-DD
+
 
 def backup_database_file(db_path: Path, target_version: int) -> Path | None:
     if not db_path.exists() or db_path.stat().st_size == 0:
@@ -136,6 +141,24 @@ class JournalStore:
                 return
 
             backup_database_file(self.db_path, CURRENT_SCHEMA_VERSION)
+
+            if applied_ver < 2:
+                # With version 2 the calendar cache is introduced  
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS calendar_cache (
+                        symbol TEXT NOT NULL,
+                        fetched_date TEXT NOT NULL,
+                        events_json TEXT NOT NULL,
+                        PRIMARY KEY (symbol, fetched_date)
+                    )
+                    """
+                )
+                conn.execute(
+                    "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (2, ?)",
+                    (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),),
+                )
+
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS accounts (
@@ -503,3 +526,50 @@ class JournalStore:
             for r in rows
         ]
         return items, (meta is not None)
+    
+    def load_calendar_cache(
+        self, fetched_date: str, symbols: list[str]
+    ) -> dict[str, tuple[CalendarEventDTO, ...]]:
+        clean = [s.strip().upper() for s in symbols if s and s.strip()]
+        if not clean:
+            return {}
+        placeholders = ", ".join("?" for _ in clean)
+        with self._connect() as conn:
+            conn.execute("DELETE FROM calendar_cache WHERE fetched_date != ?", (fetched_date,))
+            rows = conn.execute(
+                f"""
+                SELECT symbol, events_json
+                FROM calendar_cache
+                WHERE fetched_date = ? AND symbol IN ({placeholders})
+                """,
+                [fetched_date, *clean],
+            ).fetchall()
+        result: dict[str, tuple[CalendarEventDTO, ...]] = {}
+        for r in rows:
+            raw_items = json.loads(r["events_json"]) if r["events_json"] else []
+            result[r["symbol"]] = tuple(
+                CalendarEventDTO(label=item["label"], event_date=item["event_date"])
+                for item in raw_items
+            )
+        return result
+
+    def save_calendar_cache(
+        self,
+        fetched_date: str,
+        entries: dict[str, tuple[CalendarEventDTO, ...]],
+    ) -> None:
+        if not entries:
+            return
+        with self._connect() as conn:
+            conn.execute("DELETE FROM calendar_cache WHERE fetched_date != ?", (fetched_date,))
+            for symbol, events in entries.items():
+                payload = json.dumps(
+                    [{"label": ev.label, "event_date": ev.event_date} for ev in events]
+                )
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO calendar_cache (symbol, fetched_date, events_json)
+                    VALUES (?, ?, ?)
+                    """,
+                    (symbol.strip().upper(), fetched_date, payload),
+                )

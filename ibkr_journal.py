@@ -6,6 +6,7 @@ import pandas as pd
 import re
 import sys 
 from datetime import datetime
+from event_cache import get_upcoming_events
 from help_prints import BOLD, CYAN, GREEN, RED, RESET, YELLOW, ANSI_RE, pad_ansi
 from i18n import configure_from_argv, set_language, tr
 from ibkr_flex import fetch_flex_statement_csv, parse_flex_csv, FlexProfile
@@ -599,6 +600,19 @@ def print_report(
     live_prices = {symbol: quote[0] for symbol, quote in live_quotes.items()}
     daily_bar_directions = {symbol: quote[1] for symbol, quote in live_quotes.items()}
 
+    gap_event_labels = {"earnings date", "ex-dividend date"}
+    upcoming_raw = (
+        get_upcoming_events([p["symbol"] for p in open_positions], within_days=3)
+        if open_positions
+        else {}
+    )
+    
+    upcoming_gap_symbols = {
+        sym
+        for sym, items in upcoming_raw.items()
+        if any(ev.label.strip().casefold() in gap_event_labels for ev, _ in items)
+    }
+
     all_cdf = pd.DataFrame(campaigns) if campaigns else None
     header_cdf = all_cdf
     if all_cdf is not None and not all_cdf.empty:
@@ -761,8 +775,16 @@ def print_report(
 
             if curr_pnl is not None and init_r and init_r > 0:
                 curr_r = curr_pnl / init_r
-                r_color = GREEN if curr_r >= 0 else RED
-                r_col = f"{r_color}{BOLD}{curr_r:>+7.2f}R{RESET}"
+                has_gap_event = p["symbol"].upper() in upcoming_gap_symbols
+                if has_gap_event:
+                    r_style = f"{BOLD}{YELLOW}" if curr_r >= 1.3 else YELLOW
+                elif curr_r >= 1.8:
+                    r_style = CYAN
+                elif curr_r > 0:
+                    r_style = GREEN
+                else:
+                    r_style = RED
+                r_col = f"{r_style}{curr_r:>+7.2f}R{RESET}"
             else:
                 r_col = f"{'N/A':>7}"
 
@@ -944,7 +966,11 @@ def print_journal_legend() -> None:
     print(f"  {BOLD}BE (Break-Even){RESET}     : {tr('Затворени кампании в зоната ±0.10R (или ±1.50$), изключени от Win Rate сметката', 'Closed campaigns within ±0.10R (or ±1.50$), excluded from Win Rate calculation')}")
     print(f"  {BOLD}КОМИС. / COMM{RESET}       : {tr('Платени комисиони на IBKR (затворени: вход+изход; отворени: натрупани до момента)', 'IBKR commissions paid (closed: entry+exit; open: accrued so far)')}")
     print(f"  {BOLD}1R (РИСК / RISK){RESET}    : {tr('Първоначалният заключен 1R риск; в скоби е текущият отворен риск или БЕЗ РИСК (+R)', 'Initial locked 1R risk; in brackets is current open risk or RISK-FREE (+R)')}")
-    print(f"  {BOLD}R-MULT{RESET}              : {tr('Нетен резултат (след комисиони), измерен в единици първоначален риск (1R)', 'Net P/L (after commissions) measured in multiples of initial risk (1R)')}")
+    print(f"  {BOLD}R-MULT{RESET}              : {tr('Нетен резултат (след комисиони), измерен в единици първоначален риск (1R):', 'Net P/L (after commissions) measured in multiples of initial risk (1R):')}")
+    print(f"                        • {BOLD}{YELLOW}{tr('ЖЪЛТО (BOLD)', 'YELLOW (BOLD)')}{RESET}: {tr('Earnings / Ex-Dividend до 3 дни и R >= +1.3R или R <= +0.8R (висок гап риск)', 'Earnings / Ex-Dividend within 3 days and R >= +1.3R or R <= +0.8R (high gap risk)')}")
+    print(f"                        • {YELLOW}{tr('ЖЪЛТО', 'YELLOW')}{RESET}       : {tr('Earnings / Ex-Dividend до 3 дни и +0.8R < R < +1.3R (има ценови буфер)', 'Earnings / Ex-Dividend within 3 days and +0.8R < R < +1.3R (price buffer)')}")
+    print(f"                        • {CYAN}{tr('ЦИАН', 'CYAN')}{RESET}        : {tr('Без близко събитие и R >= +1.8R (преценка за SL към +1.0R или прибиране)', 'No near event and R >= +1.8R (consider moving SL to +1.0R or taking profit)')}")
+    print(f"                        • {GREEN}{tr('ЗЕЛЕНО', 'GREEN')}{RESET} / {RED}{tr('ЧЕРВЕНО', 'RED')}{RESET}: {tr('Без близко събитие: R > 0 (зелено) или R <= 0 (червено)', 'No near event: R > 0 (green) or R <= 0 (red)')}")
     print(f"  {BOLD}ЦЕЛ (% / R){RESET}         : {tr('Разстояние до следващото активно TP стъпало в % и R-множител (ЦЕЛ! при достигане)', 'Distance to next active TP leg in % and R-multiple (HIT! when reached)')}")
     print("-" * 92)
 

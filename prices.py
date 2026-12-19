@@ -300,3 +300,38 @@ def fetch_order_indicators(symbols: list[str], ma_mode: str = "sma") -> dict[str
         price = float(sub_df["Close"].iloc[-1])
         result[sym] = (price, ind.ma20, ind.dist20, ind.atr14, ind.atr_pct)
     return result
+
+def fetch_symbol_calendar_dates(symbol: str) -> list[tuple[str, datetime.date]]:
+    """
+    Чете всички полета с 'Date' в името от yf.Ticker(symbol).calendar без специфичен парсинг.
+    Връща списък от (етикет_на_полето, дата). Хвърля изключение при мрежова грешка.
+    """
+    sym = symbol.strip().upper()
+    if not sym:
+        return []
+
+    cal = yf.Ticker(sym).calendar
+    if not isinstance(cal, dict):
+        return []
+
+    events: list[tuple[str, datetime.date]] = []
+    seen: set[tuple[str, datetime.date]] = set()
+    for key, raw_val in cal.items():
+        if "date" not in str(key).casefold() or raw_val is None:
+            continue
+        values = raw_val if isinstance(raw_val, (list, tuple)) else [raw_val]
+        for item in values:
+            if item is None:
+                continue
+            ev_date = (
+                item.date()
+                if hasattr(item, "date")
+                else datetime.date.fromisoformat(str(item)[:10])
+            )
+            pair = (str(key).strip(), ev_date)
+            if pair not in seen:
+                seen.add(pair)
+                events.append(pair)
+
+    events.sort(key=lambda pair: pair[1])
+    return events    
