@@ -11,9 +11,11 @@ from decimal import Decimal
 from pathlib import Path
 
 DEFAULT_FLEX_CFG_PATH = Path(__file__).resolve().parent / "cfg" / "flex_query_cfg.json"
-FLEX_BASE_URL = "https://interactivebrokers.com"
-
-
+FLEX_BASE_URL = "/".join([
+    "https://interactivebrokers.com",
+    "AccountManagement",
+    "FlexWebService",
+])
 @dataclass(frozen=True)
 class FlexProfile:
     name: str
@@ -130,11 +132,15 @@ def select_flex_profile(
 
 def fetch_flex_statement_csv(
     profile: FlexProfile,
-    retries: int = 4,
+    retries: int = 10,
     retry_delay: float = 2.0,
 ) -> str:
+    headers = {"User-Agent": "Python-IBKR-Journal/1.0"}
     req_url = f"{FLEX_BASE_URL}/SendRequest?t={profile.token}&q={profile.query_id}&v=3"
-    req_xml = urllib.request.urlopen(req_url, timeout=20).read()
+    req = urllib.request.Request(req_url, headers=headers)
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        req_xml = resp.read()
+
     root = ET.fromstring(req_xml)
     if root.findtext("Status") != "Success":
         code = root.findtext("ErrorCode") or ""
@@ -145,20 +151,24 @@ def fetch_flex_statement_csv(
     stmt_url = f"{FLEX_BASE_URL}/GetStatement?q={ref_code}&t={profile.token}&v=3"
 
     for attempt in range(retries):
-        raw_bytes = urllib.request.urlopen(stmt_url, timeout=25).read()
+        time.sleep(retry_delay)
+        stmt_req = urllib.request.Request(stmt_url, headers=headers)
+        with urllib.request.urlopen(stmt_req, timeout=25) as stmt_resp:
+            raw_bytes = stmt_resp.read()
         text = raw_bytes.decode("utf-8-sig")
         if text.lstrip().startswith("<"):
+            if "<Status>Warn</Status>" in text or "Statement generation in progress" in text:
+                if attempt < retries - 1:
+                    continue
             err_root = ET.fromstring(raw_bytes)
             err_code = err_root.findtext("ErrorCode") or ""
             if err_code == "1019" and attempt < retries - 1:
-                time.sleep(retry_delay)
                 continue
             err_msg = err_root.findtext("ErrorMessage") or "Statement generation failed"
             raise RuntimeError(f"IBKR Flex GetStatement failed [{err_code}]: {err_msg}")
         return text
 
     raise RuntimeError("IBKR Flex GetStatement timed out while generating report.")
-
 
 def _parse_ibkr_dt(raw_dt: str) -> datetime:
     cleaned = raw_dt.strip().replace(";", "T")
