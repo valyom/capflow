@@ -15,9 +15,15 @@ YAHOO_SUFFIXES_TO_EXCHANGE = {"DE":"XETRA", "MI":"MIL", "PA": "PARIS"}
 
 def load_portfolio_positions(
     database_path: str | Path = DEFAULT_DATABASE_PATH,
+    client_name: str | None = None,
+    account_name: str | None = None,
 ) -> tuple[PortfolioPosition, ...]:
     """Load the open positions using the same snapshot source as the screen."""
-    return get_portfolio_snapshot(database_path).positions
+    return get_portfolio_snapshot(
+        database_path,
+        client_name=client_name,
+        account_name=account_name,
+    ).positions
 
 def yahoo_symbol(instrument: PortfolioPosition) -> str:
     exchange = instrument.exchange.strip().upper()

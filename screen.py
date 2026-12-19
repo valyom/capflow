@@ -450,6 +450,7 @@ def print_screen_legend() -> None:
     print(f"\n{BOLD}2. {tr('Интерактивни команди в конзолата', 'Interactive Console Commands')}:{RESET}")
     print(f"  {CYAN}all{RESET}                    : {tr('Презарежда обобщението и таблиците за текущия филтър', 'Reloads summary and tables for current filter')}")
     print(f"  {CYAN}account [NAME|all]{RESET}     : {tr('Показва наличните акаунти или превключва между тях', 'Lists available accounts or switches between them')}")
+    print(f"  {CYAN}risk [PERIOD]{RESET}          : {tr('Оценка на риска на текущия изглед (по подразбиране 1y)', 'Risk metrics for current view (default: 1y)')}")
     print(f"  {CYAN}import t212 FILE.csv{RESET}   : {tr('Импортира CSV отчет от Trading 212 директно в базата', 'Imports a Trading 212 CSV report directly into the DB')}")
     print(f"  {CYAN}import ibkr [PROFILE]{RESET}  : {tr('Тегли Flex отчет от IBKR за дългосрочния акаунт (IBKR_JOINT)', 'Fetches IBKR Flex report for the long-term account (IBKR_JOINT)')}")
     print(f"  {CYAN}list [TICKER]{RESET}          : {tr('Показва всички сделки за избран тикер', 'Lists all trades for a selected ticker')}")
@@ -481,7 +482,7 @@ def run_command_loop(
 
     while True:
         try:
-            parts = read_input("Command (q/account/import/list/latest/since/all/ref/help): ").split()
+            parts = read_input("Command (q/account/risk/import/list/latest/since/all/ref/help): ").split()
         except EOFError:
             write_output()
             return
@@ -518,6 +519,23 @@ def run_command_loop(
                 reference_quotes=reference_quotes, references_by_listing=references_by_listing,
                 client_name=cur_client, account_name=cur_account,
             )
+            continue
+        if command == "risk":
+            if len(parts) > 2:
+                write_output("Usage: risk [PERIOD]  (e.g. risk, risk 6mo, risk 2y)")
+                continue
+            from estimates import analyze_portfolio_risk
+            period = parts[1] if len(parts) == 2 else "1y"
+            try:
+                analyze_portfolio_risk(
+                    period=period,
+                    database_path=database_path,
+                    section="risk",
+                    client_name=cur_client,
+                    account_name=cur_account,
+                )
+            except Exception as err:
+                write_output(f"Risk calculation failed: {err}")
             continue
         if command == "import":
             from importers import IbkrFlexImporter, T212CsvImporter, persist_import_batch

@@ -215,8 +215,14 @@ def analyze_portfolio_risk(
     database_path=DEFAULT_DATABASE_PATH,
     ma_mode="ema",
     section="all",
+    client_name: str | None = None,
+    account_name: str | None = None,
 ):
-    positions = load_portfolio_positions(database_path)
+    positions = load_portfolio_positions(
+        database_path,
+        client_name=client_name,
+        account_name=account_name,
+    )
     tickers = list(dict.fromkeys(yahoo_symbol(position) for position in positions))
     all_tickers = list(tickers)
 
@@ -378,6 +384,14 @@ if __name__ == "__main__":
         type=float,
         help="Сума за инвестиране в EUR (напр. --amount 2000)",
     )
+    parser.add_argument(
+        "-p", "--period",
+        default="1y",
+        help=tr("Период на историята за yfinance (напр. 6mo, 1y, 2y; по подразбиране: 1y)",
+                "History period for yfinance (e.g. 6mo, 1y, 2y; default: 1y)"),
+    )
+    parser.add_argument("--client", default=None, help=tr("Филтър по клиент", "Filter by client name"))
+    parser.add_argument("--account", default=None, help=tr("Филтър по акаунт/брокер", "Filter by account/broker"))
     add_ma_argument(parser)
     args = parser.parse_args()
 
@@ -435,5 +449,7 @@ if __name__ == "__main__":
         combo_allocs=combo_allocs or None,
         ma_mode=args.ma,
         section=args.section,
+        client_name=args.client,
+        account_name=args.account,
     )
 
