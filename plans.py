@@ -8,6 +8,7 @@ import sys
 from help_prints import GREEN, YELLOW, CYAN, RED, BOLD, RESET, pad_ansi
 from i18n import configure_from_argv, tr
 from prices import fetch_live_prices_with_bar_directions as fetch_live_prices, fetch_upcoming_earnings
+from journal_store import JournalStore, TradePlanDTO
 
 DB_FILE = "swing_journal.db"
 
@@ -109,17 +110,24 @@ def add_plan(args) -> None:
     note = args.note or ""
     now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-    conn = get_connection()
-    cur = conn.execute(
-        """
-        INSERT INTO trade_plans (plan_date, ticker, qty, entry_price, sl_price, tp_price, mode, plan_type, status, note, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)
-        """,
-        (plan_date, ticker, qty, entry, sl, tp, mode, ptype, note, now_str),
+    store = JournalStore()
+    new_id = store.create_plan(
+        TradePlanDTO(
+            id=0,
+            plan_date=plan_date,
+            ticker=ticker,
+            qty=qty,
+            entry_price=entry,
+            executed_entry_price=None,
+            sl_price=sl,
+            tp_price=tp,
+            mode=mode,
+            plan_type=ptype,
+            status="PENDING",
+            note=note,
+            created_at=now_str,
+        )
     )
-    conn.commit()
-    new_id = cur.lastrowid
-    conn.close()
 
     if ptype == "LONG":
         total_inv = qty * entry
@@ -133,108 +141,90 @@ def add_plan(args) -> None:
         if risk_pct > 0.08:
             print(f"{YELLOW}[{tr('ВНИМАНИЕ: Стопът е по-широк от 8%', 'WARNING: Stop is wider than 8%')} ({risk_pct:.1%})!]{RESET}")
 
+
 def edit_plan(args) -> None:
-    conn = get_connection()
-    row = conn.execute("SELECT * FROM trade_plans WHERE id = ?", (args.edit,)).fetchone()
+    store = JournalStore()
+    row = store.get_plan(args.edit)
     if not row:
         print(f"{RED}{tr('Няма план с ID', 'No plan with ID')} {args.edit}{RESET}")
-        conn.close()
         return
 
-    if (args.sl is not None or args.tp is not None) and row["status"] != "PENDING":
+    if (args.sl is not None or args.tp is not None) and row.status != "PENDING":
         print(f"{RED}{tr('--sl и --tp могат да се редактират само за чакащи планове', '--sl and --tp can only be edited for pending plans')}{RESET}")
-        conn.close()
         return
 
-    qty = int(args.qty) if args.qty is not None else row["qty"]
-    planned_entry = float(args.plan) if args.plan is not None else float(row["entry_price"])
-    executed_entry = row["executed_entry_price"]
+    qty = int(args.qty) if args.qty is not None else row.qty
+    planned_entry = float(args.plan) if args.plan is not None else row.entry_price
+    executed_entry = row.executed_entry_price
     if args.entry is not None:
-        if row["status"] != "EXECUTED":
+        if row.status != "EXECUTED":
             print(f"{RED}{tr('--entry може да се редактира само за изпълнени планове', '--entry can only be edited for executed plans')}{RESET}")
-            conn.close()
             return
         executed_entry = float(args.entry)
 
-    sl = float(args.sl) if args.sl is not None else float(row["sl_price"])
-    ptype = normalize_type(args.type) if args.type is not None else row["plan_type"]
+    sl = float(args.sl) if args.sl is not None else row.sl_price
+    ptype = normalize_type(args.type) if args.type is not None else row.plan_type
     if args.tp is not None:
         tp = float(args.tp)
-    elif ptype == "SWING" and sl > 0 and (args.plan is not None or args.sl is not None) and float(row["tp_price"]) > 0:
+    elif ptype == "SWING" and sl > 0 and (args.plan is not None or args.sl is not None) and row.tp_price > 0:
         tp = round(planned_entry + 2.0 * abs(planned_entry - sl), 2)
     else:
-        tp = float(row["tp_price"])
+        tp = row.tp_price
 
-    mode = args.mode.upper() if args.mode is not None else row["mode"]
-    plan_date = args.date if args.date is not None else row["plan_date"]
-    note = args.note if args.note is not None else row["note"]
-
-    conn.execute(
-        """
-        UPDATE trade_plans
-        SET plan_date = ?, qty = ?, entry_price = ?, executed_entry_price = ?, sl_price = ?, tp_price = ?, mode = ?, plan_type = ?, note = ?
-        WHERE id = ?
-        """,
-        (plan_date, qty, planned_entry, executed_entry, sl, tp, mode, ptype, note, args.edit),
-    )
-    conn.commit()
-    conn.close()
-    print(f"{CYAN}{tr('Обновен план', 'Updated plan')} #{args.edit} ({row['ticker']} | {ptype}):{RESET} {qty} @ {planned_entry:.2f}")
-
-def change_status(plan_id: int, new_status: str, executed_entry_price: float | None = None) -> None:
-    conn = get_connection()
-    row = conn.execute("SELECT ticker, entry_price, status FROM trade_plans WHERE id = ?", (plan_id,)).fetchone()
-    if not row:
-        print(f"{RED}{tr('Няма план с ID', 'No plan with ID')} {plan_id}{RESET}")
-        conn.close()
-        return
-    if row["status"] != "PENDING":
-        print(f"{RED}{tr('Промяна на статуса е позволена само за чакащи планове', 'Status can only be changed for pending plans')} ({row['status']}){RESET}")
-        conn.close()
-        return
-    now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    if new_status == "EXECUTED":
-        if executed_entry_price is None:
-            try:
-                entered_price = input(f"{tr('Средна цена на изпълнение', 'Average execution price')} [{row['entry_price']:.2f}]: ").strip()
-            except EOFError:
-                print(f"{YELLOW}{tr('Няма вход от терминала; планът не е променен.', 'No terminal input; plan was not changed.')}{RESET}")
-                conn.close()
-                return
-            if entered_price:
-                try:
-                    executed_entry_price = float(entered_price)
-                except ValueError:
-                    print(f"{RED}{tr('Невалидна цена', 'Invalid price')}{RESET}")
-                    conn.close()
-                    return
-            else:
-                executed_entry_price = float(row["entry_price"])
-        conn.execute(
-            "UPDATE trade_plans SET status = ?, closed_at = ?, executed_entry_price = ? WHERE id = ?",
-            (new_status, now_str, executed_entry_price, plan_id),
+    store.update_plan(
+        TradePlanDTO(
+            id=row.id,
+            plan_date=args.date if args.date is not None else row.plan_date,
+            ticker=row.ticker,
+            qty=qty,
+            entry_price=planned_entry,
+            executed_entry_price=executed_entry,
+            sl_price=sl,
+            tp_price=tp,
+            mode=args.mode.upper() if args.mode is not None else row.mode,
+            plan_type=ptype,
+            status=row.status,
+            note=args.note if args.note is not None else row.note,
+            created_at=row.created_at,
         )
-    else:
-        conn.execute("UPDATE trade_plans SET status = ?, closed_at = ? WHERE id = ?", (new_status, now_str, plan_id))
-    conn.commit()
-    conn.close()
-    col = GREEN if new_status == "EXECUTED" else YELLOW
-    print(f"{col}{tr('План', 'Plan')} #{plan_id} ({row['ticker']}) -> {new_status}{RESET}")
+    )
+    print(f"{CYAN}{tr('Обновен план', 'Updated plan')} #{args.edit} ({row.ticker} | {ptype}):{RESET} {qty} @ {planned_entry:.2f}")
+
 
 def purge_plan(plan_id: int) -> None:
-    conn = get_connection()
-    row = conn.execute("SELECT ticker FROM trade_plans WHERE id = ?", (plan_id,)).fetchone()
-    if not row:
+    store = JournalStore()
+    if store.delete_plan(plan_id):
+        print(f"{YELLOW}{tr('Изтрит план', 'Deleted plan')} #{plan_id}{RESET}")
+    else:
         print(f"{RED}{tr('Няма план с ID', 'No plan with ID')} {plan_id}{RESET}")
-        conn.close()
+
+
+def show_active(mode_filter: str | None = None, type_filter: str | None = None, check_earnings: bool = False) -> None:
+    rows = JournalStore().list_plans(status="PENDING", mode=mode_filter, plan_type=type_filter)
+    if not rows:
+        print(f"\n{YELLOW}{tr('Няма активни планирани сделки (PENDING).', 'No active trade plans (PENDING).')}{RESET}")
         return
-    conn.execute("DELETE FROM trade_plans WHERE id = ?", (plan_id,))
-    conn.commit()
-    conn.close()
-    print(f"{RED}{tr('Изтрит без остатък план', 'Permanently deleted plan')} #{plan_id} ({row['ticker']}){RESET}")
+
+    prices = fetch_live_prices([r.ticker for r in rows])
+    swing_rows = [r for r in rows if r.plan_type == "SWING"]
+    long_rows = [r for r in rows if r.plan_type == "LONG"]
+    raw_earnings = fetch_upcoming_earnings([r.ticker for r in swing_rows]) if (check_earnings and swing_rows) else {}
+    earnings_map = {
+        t: (
+            f"{ed.isoformat()} ({tr('днес', 'today')})"
+            if days == 0
+            else f"{ed.isoformat()} ({tr('след', 'in')} {days}{tr('д', 'd')})"
+        )
+        for t, (ed, days) in raw_earnings.items()
+    }
+
+    if swing_rows and type_filter in (None, "SWING"):
+        _print_swing_table(swing_rows, prices, earnings_map=earnings_map)
+    if long_rows and type_filter in (None, "LONG"):
+        _print_long_table(long_rows, prices)
 
 def _print_swing_table(
-    rows: list[sqlite3.Row],
+    rows: list[TradePlanDTO],
     prices: dict[str, tuple[float, bool | None]],
     earnings_map: dict[str, str] | None = None,
 ) -> None:
@@ -264,12 +254,12 @@ def _print_swing_table(
     real_plans_cnt = 0
 
     for r in rows:
-        t = r["ticker"]
-        entry = float(r["entry_price"])
-        sl = float(r["sl_price"])
-        tp = float(r["tp_price"])
-        qty = int(r["qty"])
-        mode = r["mode"]
+        t = r.ticker
+        entry = float(r.entry_price)
+        sl = float(r.sl_price)
+        tp = float(r.tp_price)
+        qty = int(r.qty)
+        mode = r.mode
 
         risk_ps = max(abs(entry - sl), 0.01)
         total_1r = qty * risk_ps
@@ -310,8 +300,8 @@ def _print_swing_table(
         rmult_txt = f"{GREEN}+{target_r:>4.1f}R{RESET}" if tp > 0 else f"{'---':>6}"
 
         print(
-            f"{r['id']:>3} | "
-            f"{r['plan_date']:<10} | "
+            f"{r.id:>3} | "
+            f"{r.plan_date:<10} | "
             f"{BOLD}{pad_ansi(t, 7)}{RESET} | "
             f"{qty:>4} | "
             f"{entry:>8.2f} | "
@@ -331,7 +321,38 @@ def _print_swing_table(
         f"{tr('Общ 1R риск', 'Total 1R risk')}: {total_risk:,.2f} $ ({len(rows)} {tr('планове', 'plans')}){RESET}{cap_warn}"
     )
 
-def _print_long_table(rows: list[sqlite3.Row], prices: dict[str, tuple[float, bool | None]]) -> None:
+def change_status(plan_id: int, new_status: str, executed_price: float | None = None) -> None:
+    store = JournalStore()
+    row = store.get_plan(plan_id)
+    if not row:
+        print(f"{RED}{tr('Няма план с ID', 'No plan with ID')} {plan_id}{RESET}")
+        return
+
+    exec_entry = float(executed_price) if executed_price is not None else row.executed_entry_price
+    if new_status == "EXECUTED" and exec_entry is None:
+        exec_entry = row.entry_price
+
+    store.update_plan(
+        TradePlanDTO(
+            id=row.id,
+            plan_date=row.plan_date,
+            ticker=row.ticker,
+            qty=row.qty,
+            entry_price=row.entry_price,
+            executed_entry_price=exec_entry,
+            sl_price=row.sl_price,
+            tp_price=row.tp_price,
+            mode=row.mode,
+            plan_type=row.plan_type,
+            status=new_status,
+            note=row.note,
+            created_at=row.created_at,
+        )
+    )
+    extra = f" @ {exec_entry:.2f}" if (new_status == "EXECUTED" and exec_entry is not None) else ""
+    print(f"{GREEN}{tr('План', 'Plan')} #{plan_id} ({row.ticker}) -> {new_status}{extra}{RESET}")
+
+def _print_long_table(rows: list[TradePlanDTO], prices: dict[str, tuple[float, bool | None]]) -> None:
     print(f"\n{BOLD}=== {tr('ПЛАНИРАНИ LONG / ETF ИНВЕСТИЦИИ (АКТИВНИ: PENDING)', 'PLANNED LONG / ETF INVESTMENTS (ACTIVE: PENDING)')} ==={RESET}")
     sep = "-" * 116
     print(sep)
@@ -352,10 +373,10 @@ def _print_long_table(rows: list[sqlite3.Row], prices: dict[str, tuple[float, bo
 
     total_planned = 0.0
     for r in rows:
-        t = r["ticker"]
-        entry = float(r["entry_price"])
-        qty = int(r["qty"])
-        mode = r["mode"]
+        t = r.ticker
+        entry = float(r.entry_price)
+        qty = int(r.qty)
+        mode = r.mode
         amount = qty * entry
         total_planned += amount
 
@@ -382,8 +403,8 @@ def _print_long_table(rows: list[sqlite3.Row], prices: dict[str, tuple[float, bo
 
         mode_col = CYAN if mode == "R" else YELLOW
         print(
-            f"{r['id']:>3} | "
-            f"{r['plan_date']:<10} | "
+            f"{r.id:>3} | "
+            f"{r.plan_date:<10} | "
             f"{BOLD}{pad_ansi(t, 8)}{RESET} | "
             f"{qty:>6} | "
             f"{entry:>9.2f} | "
@@ -391,153 +412,67 @@ def _print_long_table(rows: list[sqlite3.Row], prices: dict[str, tuple[float, bo
             f"{pad_ansi(dist_txt, 9, '>')} | "
             f"{amount:>11,.2f} | "
             f"{mode_col}{pad_ansi(mode, 3)}{RESET} | "
-            f"{alert_prefix}{format_note(r['note'])}"
+            f"{alert_prefix}{format_note(r.note)}"
         )
     print(sep)
     print(f"{BOLD}{tr('Общо планиран капитал (LONG)', 'Total planned capital (LONG)')}: {total_planned:,.2f}{RESET}")
 
-def show_history(days: int | None, months: int | None, all_time: bool, mode_filter: str | None, type_filter: str | None) -> None:
-    conn = get_connection()
-    query = "SELECT * FROM trade_plans WHERE status != 'PENDING'"
-    params: list = []
-
-    if not all_time:
-        lookback_days = (months * 30) if months is not None else (days if days is not None else 30)
-        cutoff = (datetime.date.today() - datetime.timedelta(days=lookback_days)).isoformat()
-        query += " AND date(COALESCE(closed_at, plan_date)) >= ?"
-        params.append(cutoff)
-        period_lbl = f"{tr('последните', 'last')} {lookback_days} {tr('дни', 'days')}"
-    else:
+def show_history(
+    days: int | None = None,
+    months: int | None = None,
+    all_time: bool = False,
+    mode_filter: str | None = None,
+    type_filter: str | None = None,
+) -> None:
+    since_date: str | None = None
+    if all_time:
         period_lbl = tr("цялата история", "all time")
+    elif months is not None:
+        since_date = (datetime.date.today() - datetime.timedelta(days=months * 30)).isoformat()
+        period_lbl = f"{tr('последните', 'last')} {months} {tr('мес.', 'mo.')}"
+    else:
+        eff_days = days if days is not None else 30
+        since_date = (datetime.date.today() - datetime.timedelta(days=eff_days)).isoformat()
+        period_lbl = f"{tr('последните', 'last')} {eff_days} {tr('дни', 'days')}"
 
-    if mode_filter:
-        query += " AND mode = ?"
-        params.append(mode_filter.upper())
-    if type_filter:
-        query += " AND plan_type = ?"
-        params.append(type_filter)
-
-    query += " ORDER BY plan_date DESC, id DESC"
-    rows = conn.execute(query, params).fetchall()
-    conn.close()
-
+    rows = JournalStore().list_archived_plans(
+        since_date=since_date,
+        mode=mode_filter,
+        plan_type=type_filter,
+    )
     if not rows:
-        print(f"\n{YELLOW}{tr('Няма архивирани планове за', 'No archived plans for')} {period_lbl}.{RESET}")
+        print(f"\n{YELLOW}{tr('Няма архивирани планове за периода.', 'No archived plans for this period.')}{RESET}")
         return
 
-    exec_tickers = [r["ticker"] for r in rows if r["status"] == "EXECUTED"]
+    exec_tickers = [r.ticker for r in rows if r.status == "EXECUTED"]
     prices = fetch_live_prices(exec_tickers) if exec_tickers else {}
 
-    print(f"\n{BOLD}=== {tr('ИСТОРИЯ НА ПЛАНОВЕТЕ', 'PLANS HISTORY')} ({period_lbl}) ==={RESET}")
+    print(f"\n{BOLD}=== {tr('ИСТОРИЯ НА ПЛАНОВЕТЕ', 'PLAN HISTORY')} ({period_lbl}) ==={RESET}")
     sep = "-" * 155
     print(sep)
-    hdr = (
-        f"{pad_ansi('ID', 3, '>')} | "
-        f"{pad_ansi(tr('ТИП', 'TYPE'), 5)} | "
-        f"{pad_ansi(tr('ДАТА', 'DATE'), 10)} | "
-        f"{pad_ansi(tr('ТИКЕР', 'TICKER'), 8)} | "
-        f"{pad_ansi(tr('ОБЕМ', 'QTY'), 5, '>')} | "
-        f"{pad_ansi(tr('ПЛАН', 'PLAN'), 8, '>')} | "
-        f"{pad_ansi(tr('ВХОД', 'ENTRY'), 8, '>')} | "
-        f"{pad_ansi(tr('СЕГА', 'NOW'), 8, '>')} | "
-        f"{pad_ansi('R / %', 7, '>')} | "
-        f"{pad_ansi('SL', 8, '>')} | "
-        f"{pad_ansi('R/D', 3)} | "
-        f"{pad_ansi(tr('СТАТУС', 'STATUS'), 10)} | "
-        f"{pad_ansi(tr('КОМЕНТАР', 'NOTE'), 26)}"
-    )
-    print(hdr)
-    print(sep)
-
-    exec_cnt = 0
-    exp_cnt = 0
     for r in rows:
-        st = r["status"]
-        planned_entry = float(r["entry_price"])
-        actual_entry = r["executed_entry_price"]
-        actual_entry = float(actual_entry) if actual_entry is not None else None
-        entry_for_performance = actual_entry if st == "EXECUTED" and actual_entry is not None else planned_entry
-        sl = float(r["sl_price"])
-        t = r["ticker"]
-
-        if st == "EXECUTED":
-            exec_cnt += 1
-            st_txt = f"{GREEN}{st}{RESET}"
-            raw_p = prices.get(t)
-            curr_p = raw_p[0] if isinstance(raw_p, tuple) else raw_p
-            if curr_p is not None:
-                p_col = GREEN if curr_p >= entry_for_performance else RED
-                now_txt = f"{p_col}{curr_p:>8.2f}{RESET}"
-                if r["plan_type"] == "SWING" and sl > 0 and abs(entry_for_performance - sl) > 0:
-                    r_now = (curr_p - entry_for_performance) / abs(entry_for_performance - sl)
-                    perf_txt = f"{p_col}{r_now:>+6.2f}R{RESET}"
-                else:
-                    pct_now = (curr_p / entry_for_performance - 1.0) if entry_for_performance > 0 else 0.0
-                    perf_txt = f"{p_col}{pct_now:>+6.1%}{RESET}"
+        actual_entry = r.executed_entry_price if r.executed_entry_price is not None else r.entry_price
+        quote = prices.get(r.ticker) if r.status == "EXECUTED" else None
+        if quote is not None:
+            curr_p, _ = quote
+            now_txt = f"{curr_p:>8.2f}"
+            if r.plan_type == "SWING" and r.sl_price > 0 and actual_entry > r.sl_price:
+                r_val = (curr_p - actual_entry) / (actual_entry - r.sl_price)
+                res_txt = f"{GREEN if r_val >= 0 else RED}{r_val:>+6.2f}R{RESET}"
             else:
-                now_txt = f"{'---':>8}"
-                perf_txt = f"{'---':>7}"
+                pct_val = (curr_p / actual_entry - 1.0) * 100.0 if actual_entry > 0 else 0.0
+                res_txt = f"{GREEN if pct_val >= 0 else RED}{pct_val:>+6.2f}%{RESET}"
         else:
-            exp_cnt += 1
-            st_txt = f"{YELLOW}{st}{RESET}"
             now_txt = f"{'---':>8}"
-            perf_txt = f"{'---':>7}"
+            res_txt = f"{'---':>7}"
 
-        sl_txt = f"{sl:>8.2f}" if sl > 0 else f"{'---':>8}"
-        actual_entry_txt = f"{actual_entry:>8.2f}" if actual_entry is not None else f"{'':>8}"
-
+        entry_txt = f"{actual_entry:>8.2f}" if r.status == "EXECUTED" else f"{'':>8}"
         print(
-            f"{r['id']:>3} | "
-            f"{pad_ansi(r['plan_type'], 5)} | "
-            f"{r['plan_date']:<10} | "
-            f"{BOLD}{pad_ansi(t, 8)}{RESET} | "
-            f"{r['qty']:>5} | "
-            f"{planned_entry:>8.2f} | "
-            f"{actual_entry_txt} | "
-            f"{pad_ansi(now_txt, 8, '>')} | "
-            f"{pad_ansi(perf_txt, 7, '>')} | "
-            f"{sl_txt} | "
-            f"{pad_ansi(r['mode'], 3)} | "
-            f"{pad_ansi(st_txt, 10)} | "
-            f"{format_note(r['note'])}"
+            f"{r.id:>3} | {r.plan_type:<5} | {r.plan_date:<10} | {BOLD}{pad_ansi(r.ticker, 8)}{RESET} | "
+            f"{r.qty:>5} | {r.entry_price:>8.2f} | {entry_txt} | {now_txt} | {pad_ansi(res_txt, 7, '>')} | "
+            f"{r.sl_price:>8.2f} | {r.mode:<3} | {r.status:<10} | {format_note(r.note)}"
         )
     print(sep)
-    total = exec_cnt + exp_cnt
-    hit_rate = (exec_cnt / total * 100.0) if total > 0 else 0.0
-    print(f"{tr('Общо', 'Total')}: {total} | {GREEN}EXECUTED: {exec_cnt} ({hit_rate:.0f}%){RESET} | {YELLOW}EXPIRED: {exp_cnt}{RESET}")
-
-def show_active(mode_filter: str | None = None, type_filter: str | None = None, check_earnings: bool = False) -> None:
-    conn = get_connection()
-    query = "SELECT * FROM trade_plans WHERE status = 'PENDING'"
-    params: list = []
-    if mode_filter:
-        query += " AND mode = ?"
-        params.append(mode_filter.upper())
-    if type_filter:
-        query += " AND plan_type = ?"
-        params.append(type_filter)
-    query += " ORDER BY ticker ASC, plan_date ASC, id ASC"
-    rows = conn.execute(query, params).fetchall()
-    conn.close()
-
-    if not rows:
-        print(f"\n{YELLOW}{tr('Няма активни планирани сделки (PENDING).', 'No active trade plans (PENDING).')}{RESET}")
-        return
-
-    prices = fetch_live_prices([r["ticker"] for r in rows])
-    swing_rows = [r for r in rows if r["plan_type"] == "SWING"]
-    long_rows = [r for r in rows if r["plan_type"] == "LONG"]
-    raw_earnings = fetch_upcoming_earnings([r["ticker"] for r in swing_rows]) if (check_earnings and swing_rows) else {}
-    earnings_map = {
-        t: f"{ed.isoformat()} ({tr('след', 'in')} {days}{tr('д', 'd')})"
-        for t, (ed, days) in raw_earnings.items()
-    }
-
-    if swing_rows and type_filter in (None, "SWING"):
-        _print_swing_table(swing_rows, prices, earnings_map=earnings_map)
-    if long_rows and type_filter in (None, "LONG"):
-        _print_long_table(long_rows, prices)
-
 if __name__ == "__main__":
     configure_from_argv(sys.argv)
     parser = argparse.ArgumentParser(description="Swing & Long Trade Plans Manager")

@@ -2,16 +2,20 @@
 import os
 import json
 import argparse
-import time
-import sqlite3
 import pandas as pd
 import re
 import sys 
 from datetime import datetime
 from i18n import configure_from_argv, set_language, tr
 from ibkr_flex import fetch_flex_statement_csv, parse_flex_csv, FlexProfile
-from prices import fetch_live_prices_with_bar_directions
-from journal_store import ExecutionDTO, JournalStore, PositionSnapshotDTO
+from prices import fetch_live_prices_with_bar_directions 
+from journal_store import (
+    CampaignStopDTO,
+    ExecutionDTO,
+    JournalStore,
+    PositionSnapshotDTO,
+    PriceLegDTO,
+)
 
 # === КОНФИГУРАЦИЯ ===
 # DEMO 1Year long : 216509060521778423042438
@@ -39,140 +43,23 @@ def pad_ansi(text: str, width: int, align: str = "<") -> str:
     pad = max(width - visible_len, 0)
     return f"{text}{' ' * pad}" if align == "<" else f"{' ' * pad}{text}"
 
+def _stop_dto_to_dict(dto: CampaignStopDTO | None) -> dict | None:
+    if dto is None:
+        return None
+    return {
+        "campaign_id": dto.campaign_id,
+        "account_id": dto.account_id,
+        "symbol": dto.symbol,
+        "initial_sl": dto.initial_sl,
+        "current_sl": dto.current_sl,
+        "initial_risk_amt": dto.initial_risk_amt,
+        "updated_at": dto.updated_at,
+        "sl_legs": json.dumps([{"qty": l.qty, "price": l.price} for l in dto.sl_legs]) if dto.sl_legs else "",
+        "tp_legs": json.dumps([{"qty": l.qty, "price": l.price} for l in dto.tp_legs]) if dto.tp_legs else "",
+    }
 
-def init_db():
-    conn = sqlite3.connect(DB_PATH)
-    cur = conn.cursor()
-
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS executions (
-            exec_id TEXT PRIMARY KEY,
-            trade_id TEXT,
-            order_id TEXT,
-            orig_order_id TEXT,
-            symbol TEXT,
-            side TEXT,
-            qty REAL,
-            price REAL,
-            commission REAL,
-            realized_pnl REAL,
-            dt TEXT,
-            currency TEXT,
-            account_id TEXT
-        )
-    """)
-    # Таблица за заключване на първоначалния Stop Loss на всяка кампания (Campaign_ID)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS campaign_stops (
-            campaign_id TEXT PRIMARY KEY,
-            symbol TEXT,
-            initial_sl REAL,
-            current_sl REAL,
-            initial_risk_amt REAL,
-            updated_at TEXT,
-            account_id TEXT
-        )
-    """)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS accounts (
-            account_id TEXT PRIMARY KEY,
-            account_alias TEXT NOT NULL DEFAULT 'Empty'
-        )
-    """)
-    execution_columns = {row[1] for row in cur.execute("PRAGMA table_info(executions)")}
-    if "close_price" not in execution_columns:
-        cur.execute("ALTER TABLE executions ADD COLUMN close_price REAL")
-    # Migrate databases created by earlier versions.
-    for table in ("executions", "campaign_stops"):
-        columns = {row[1] for row in cur.execute(f"PRAGMA table_info({table})")}
-        if "account_id" not in columns:
-            cur.execute(f"ALTER TABLE {table} ADD COLUMN account_id TEXT")
-    cur.execute("UPDATE executions SET account_id = 'LEGACY' WHERE account_id IS NULL")
-    cur.execute("UPDATE campaign_stops SET account_id = 'LEGACY' WHERE account_id IS NULL")
-    if cur.execute("SELECT 1 FROM executions WHERE account_id = 'LEGACY' LIMIT 1").fetchone() or cur.execute("SELECT 1 FROM campaign_stops WHERE account_id = 'LEGACY' LIMIT 1").fetchone():
-        cur.execute("INSERT OR IGNORE INTO accounts(account_id, account_alias) VALUES ('LEGACY', 'Legacy data')")
-    else:
-        cur.execute("DELETE FROM accounts WHERE account_id = 'LEGACY'")
-
-    # Execution IDs are deduplicated within each account.
-    pk_columns = [row[1] for row in sorted(
-        (row for row in cur.execute("PRAGMA table_info(executions)") if row[5]),
-        key=lambda row: row[5]
-    )]
-    if pk_columns != ["account_id", "exec_id"]:
-        cur.execute("""
-            CREATE TABLE executions_v2 (
-                exec_id TEXT NOT NULL,
-                trade_id TEXT,
-                order_id TEXT,
-                orig_order_id TEXT,
-                symbol TEXT,
-                side TEXT,
-                qty REAL,
-                price REAL,
-                commission REAL,
-                realized_pnl REAL,
-                dt TEXT,
-                currency TEXT,
-                account_id TEXT NOT NULL,
-                close_price REAL,
-                PRIMARY KEY (account_id, exec_id)
-            )
-        """)
-        cur.execute("""
-            INSERT OR IGNORE INTO executions_v2
-            (exec_id, trade_id, order_id, orig_order_id, symbol, side, qty, price, commission,
-             realized_pnl, dt, currency, account_id, close_price)
-            SELECT exec_id, trade_id, order_id, orig_order_id, symbol, side, qty, price, commission,
-                   realized_pnl, dt, currency, COALESCE(NULLIF(account_id, ''), 'LEGACY'), close_price
-            FROM executions
-        """)
-        cur.execute("DROP TABLE executions")
-        cur.execute("ALTER TABLE executions_v2 RENAME TO executions")
-
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_executions_account_symbol_dt ON executions(account_id, symbol, dt)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_campaign_stops_account ON campaign_stops(account_id, campaign_id)")
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS positions_current (
-            account_id TEXT NOT NULL,
-            position_key TEXT NOT NULL,
-            conid TEXT,
-            currency TEXT,
-            symbol TEXT NOT NULL,
-            quantity REAL NOT NULL,
-            mark_price REAL,
-            open_price REAL,
-            unrealized_pnl REAL,
-            open_datetime TEXT,
-            snapshot_at TEXT NOT NULL,
-            PRIMARY KEY (account_id, position_key)
-        )
-    """)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS position_snapshot_meta (
-            account_id TEXT PRIMARY KEY,
-            snapshot_at TEXT NOT NULL
-        )
-    """)
-
-    # Migrate campaign_stops to include sl_legs column if it doesn't exist
-    # This column will store the legs of the stop loss for each campaign, 
-    # allowing for more complex stop loss strategies in the future.
-    stop_columns = {row[1] for row in cur.execute("PRAGMA table_info(campaign_stops)")}
-    if "sl_legs" not in stop_columns:
-        cur.execute("ALTER TABLE campaign_stops ADD COLUMN sl_legs TEXT")
-
-
-    if "tp_legs" not in stop_columns:
-        cur.execute("ALTER TABLE campaign_stops ADD COLUMN tp_legs TEXT")
-
-    conn.commit()
-    return conn
-
-def auto_sync_sl_quantities(conn: sqlite3.Connection, open_positions: list[dict]) -> None:
+def auto_sync_sl_quantities(store: JournalStore, open_positions: list[dict]) -> None:
     """Автоматично коригира количествата в sl_legs при частично затваряне на позиция."""
-    cur = conn.cursor()
-    updated = False
     for p in open_positions:
         st = p.get("stop_info")
         if st is None or (hasattr(st, "empty") and st.empty):
@@ -186,7 +73,6 @@ def auto_sync_sl_quantities(conn: sqlite3.Connection, open_positions: list[dict]
 
         sl_total_qty = sum(float(l["qty"]) for l in legs)
         if abs(sl_total_qty - actual_qty) > 1e-4 and actual_qty > 0:
-            # Намаляваме пропорционално или от първите сегменти, докато съвпадне с actual_qty
             remaining = actual_qty
             new_legs = []
             for leg in legs:
@@ -195,19 +81,25 @@ def auto_sync_sl_quantities(conn: sqlite3.Connection, open_positions: list[dict]
                 take = min(float(leg["qty"]), remaining)
                 new_legs.append({"qty": round(take, 4), "price": float(leg["price"])})
                 remaining -= take
-            new_weighted_sl = sum(l["qty"] * l["price"] for l in new_legs) / actual_qty
-            cur.execute(
-                "UPDATE campaign_stops SET current_sl = ?, sl_legs = ? WHERE campaign_id = ?",
-                (round(new_weighted_sl, 4), json.dumps(new_legs), p["campaign_id"]),
-            )
-            st["current_sl"] = round(new_weighted_sl, 4)
+            new_weighted_sl = round(sum(l["qty"] * l["price"] for l in new_legs) / actual_qty, 4)
+            existing = store.get_campaign_stops(p["account_id"] if "account_id" in p else st["account_id"]).get(p["campaign_id"])
+            if existing:
+                store.save_campaign_stop(
+                    CampaignStopDTO(
+                        campaign_id=existing.campaign_id,
+                        account_id=existing.account_id,
+                        symbol=existing.symbol,
+                        initial_sl=existing.initial_sl,
+                        current_sl=new_weighted_sl,
+                        initial_risk_amt=existing.initial_risk_amt,
+                        updated_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                        sl_legs=tuple(PriceLegDTO(qty=l["qty"], price=l["price"]) for l in new_legs),
+                        tp_legs=existing.tp_legs,
+                    )
+                )
+            st["current_sl"] = new_weighted_sl
             st["sl_legs"] = json.dumps(new_legs)
-            updated = True
             print(f"{CYAN}[AUTO-SYNC SL] {p['symbol']} ({p['campaign_id']}): {tr('количеството на стопа е синхронизирано с позицията', 'stop quantity synced to open position')} ({actual_qty:g} @ {new_weighted_sl:.2f}){RESET}")
-    if updated:
-        conn.commit()
-
- 
 
 def save_flex_report(report_text: str, account_id: str) -> str:
     reports_dir = os.path.join("data", "flex_reports")
@@ -226,359 +118,7 @@ def save_flex_report(report_text: str, account_id: str) -> str:
             return report_path
         except FileExistsError:
             suffix += 1
- 
-def upsert_accounts(conn: sqlite3.Connection, *dataframes: pd.DataFrame) -> None:
-    account_frames = [df for df in dataframes if "ClientAccountID" in df.columns]
-    if not account_frames:
-        raise ValueError(tr("Flex Query не съдържа ClientAccountID; не мога да разделя данните по акаунт.", "Flex Query has no ClientAccountID; cannot separate data by account."))
-    cur = conn.cursor()
-    for df in account_frames:
-        account_cols = [c for c in ("ClientAccountID", "AccountAlias") if c in df.columns]
-        for _, row in df[account_cols].drop_duplicates().iterrows():
-            account_id = str(row.get("ClientAccountID", "")).strip()
-            if not account_id or account_id.lower() == "nan":
-                continue
-            alias = str(row.get("AccountAlias", "")).strip()
-            if not alias or alias.lower() == "nan":
-                alias = "Empty"
-            cur.execute("""
-                INSERT INTO accounts(account_id, account_alias) VALUES (?, ?)
-                ON CONFLICT(account_id) DO UPDATE SET account_alias = excluded.account_alias
-            """, (account_id, alias))
-    conn.commit()
 
-
-def select_account(conn: sqlite3.Connection, account_ids: list[str] | None = None) -> str:
-    if account_ids is None:
-        rows = conn.execute("""
-        SELECT a.account_id, a.account_alias, COUNT(e.exec_id) AS executions
-        FROM accounts a LEFT JOIN executions e ON e.account_id = a.account_id
-        GROUP BY a.account_id, a.account_alias
-        ORDER BY a.account_id
-        """).fetchall()
-    else:
-        ids = sorted(set(account_ids))
-        if not ids:
-            raise RuntimeError(tr("Flex CSV не съдържа ClientAccountID.", "Flex CSV contains no ClientAccountID."))
-        placeholders = ",".join("?" for _ in ids)
-        aliases = dict(conn.execute(
-            f"SELECT account_id, account_alias FROM accounts WHERE account_id IN ({placeholders})", ids
-        ).fetchall())
-        rows = [(account_id, aliases.get(account_id, "Empty"), 0) for account_id in ids]
-        if len(rows) == 1:
-            return rows[0][0]
-    if not rows:
-        raise RuntimeError(tr("В базата няма акаунти.", "No accounts in the database."))
-    print(f"\n{BOLD}{tr('Избери акаунт: (q за изход)', 'Select account: (q to quit)')}{RESET}")
-    for i, (account_id, alias, count) in enumerate(rows, 1):
-        shown_alias = alias or "Empty"
-        print(f"  {i}. {account_id} | {shown_alias} ({count} {tr('изпълнения', 'executions')})")
-    while True:
-        choice = input(tr("Номер на акаунт: ", "Account number: ")).strip()
-        if choice.lower() in ["q", "я"]:
-            raise SystemExit(0)
-        if choice.isdigit() and 1 <= int(choice) <= len(rows):
-            return rows[int(choice) - 1][0]
-        print(tr("Невалиден избор. Въведи номер от списъка.", "Invalid choice. Enter a number from the list."))
-
-
-def save_executions(conn: sqlite3.Connection, df: pd.DataFrame) -> int:
-    if df.empty:
-        return 0
-
-    df.columns = [c.replace(" ", "").strip() for c in df.columns]
-
-    exec_col  = "IBExecID" if "IBExecID" in df.columns else ("IBExecutionID" if "IBExecutionID" in df.columns else "ExecID")
-    order_col = "IBOrderID" if "IBOrderID" in df.columns else "OrderID"
-    price_col = "TradePrice" if "TradePrice" in df.columns else "Price"
-    comm_col  = "IBCommission" if "IBCommission" in df.columns else "Commission"
-    dt_col    = next((c for c in ("DateTime", "Date/Time", "TradeDate", "Date") if c in df.columns), None)
-    pnl_col   = "FifoPnlRealized" if "FifoPnlRealized" in df.columns else "RealizedP/L"
-    currency_col = "CurrencyPrimary" if "CurrencyPrimary" in df.columns else "Currency"
-
-    inserted = 0
-    cur = conn.cursor()
-
-    for _, row in df.iterrows():
-        lod = str(row.get("LevelOfDetail", "EXECUTION")).strip().upper()
-        if lod not in ("EXECUTION", "NAN", ""):
-            continue
-
-        symbol = str(row.get("Symbol", "")).strip()
-        if not symbol or symbol == "nan" or "." in symbol:
-            continue
-
-        exec_id = str(row.get(exec_col, "")).strip()
-        if not exec_id or exec_id == "nan":
-            continue
-
-        side = str(row.get("Buy/Sell", "")).strip().upper()
-        qty = abs(float(row.get("Quantity", 0)))
-        if qty == 0:
-            continue
-        signed_qty = qty if side == "BUY" else -qty
-
-        dt_raw = str(row.get(dt_col, "")).strip() if dt_col else ""
-        dt_clean = dt_raw.replace(";", " ")
-        try:
-            dt_iso = datetime.strptime(dt_clean, "%Y%m%d %H%M%S").strftime("%Y-%m-%d %H:%M:%S")
-        except ValueError:
-            try:
-                dt_iso = datetime.strptime(dt_clean, "%Y%m%d").strftime("%Y-%m-%d 00:00:00")
-            except ValueError:
-                dt_iso = dt_clean
-
-        realized_val = pd.to_numeric(row.get(pnl_col, 0), errors="coerce")
-        if pd.isna(realized_val):
-            realized_val = 0.0
-        currency = str(row.get(currency_col, "N/A")).strip()
-        if not currency or currency.lower() == "nan":
-            currency = "N/A"
-
-        cur.execute("""
-            INSERT OR IGNORE INTO executions
-            (exec_id, trade_id, order_id, orig_order_id, symbol, side, qty, price, commission, realized_pnl, dt, currency, account_id, close_price)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (
-            exec_id,
-            str(row.get("TradeID", "")),
-            str(row.get(order_col, "")),
-            str(row.get("OrigOrderID", "")),
-            symbol,
-            side,
-            signed_qty,
-            float(row.get(price_col, 0)),
-            abs(float(row.get(comm_col, 0))),
-            float(realized_val),
-            dt_iso,
-            currency,
-            str(row.get("ClientAccountID", "")).strip(),
-            pd.to_numeric(row.get("ClosePrice"), errors="coerce")
-        ))
-        if cur.rowcount > 0:
-            inserted += 1
-        close_price = pd.to_numeric(row.get("ClosePrice"), errors="coerce")
-        cur.execute("""
-            UPDATE executions
-            SET currency = ?, close_price = COALESCE(?, close_price)
-            WHERE exec_id = ? AND account_id = ?
-        """, (
-            currency,
-            None if pd.isna(close_price) else float(close_price),
-            exec_id,
-            str(row.get("ClientAccountID", "")).strip()
-        ))
-
-    conn.commit()
-    return inserted
-
-
-def save_positions_snapshot(conn: sqlite3.Connection, df: pd.DataFrame, account_id: str) -> int:
-    if "ClientAccountID" not in df.columns:
-        raise ValueError("Open Positions секцията няма ClientAccountID.")
-    df = df.copy()
-    df.columns = [c.replace(" ", "").strip() for c in df.columns]
-    currency_col = "CurrencyPrimary" if "CurrencyPrimary" in df.columns else "Currency"
-    if not {"Symbol", "Quantity"}.issubset(df.columns):
-        raise ValueError("Open Positions секцията трябва да съдържа Symbol и Quantity.")
-
-    account_rows = df[df["ClientAccountID"].astype(str).str.strip() == account_id]
-    snapshot_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    cur = conn.cursor()
-    cur.execute("DELETE FROM positions_current WHERE account_id = ?", (account_id,))
-
-    saved = 0
-    for _, row in account_rows.iterrows():
-        symbol = str(row.get("Symbol", "")).strip()
-        if not symbol or symbol.lower() == "nan":
-            continue
-        currency = str(row.get(currency_col, "N/A")).strip()
-        if not currency or currency.lower() == "nan":
-            currency = "N/A"
-        conid_value = str(row.get("Conid", "")).strip()
-        conid = conid_value if conid_value and conid_value.lower() != "nan" else None
-        position_key = conid or f"{currency}:{symbol}"
-        quantity = pd.to_numeric(row.get("Quantity"), errors="coerce")
-        if pd.isna(quantity) or float(quantity) == 0:
-            continue
-        mark_price = pd.to_numeric(row.get("MarkPrice"), errors="coerce")
-        open_price = pd.to_numeric(row.get("OpenPrice"), errors="coerce")
-        unrealized = pd.to_numeric(row.get("FifoPnlUnrealized"), errors="coerce")
-        open_datetime = str(row.get("OrderTime", "")).strip() #OpenDateTime -> OrderTime
-        if open_datetime.lower() == "nan":
-            open_datetime = ""
-        cur.execute("""
-            INSERT OR REPLACE INTO positions_current
-            (account_id, position_key, conid, currency, symbol, quantity, mark_price,
-             open_price, unrealized_pnl, open_datetime, snapshot_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (
-            account_id, position_key, conid, currency, symbol, float(quantity),
-            None if pd.isna(mark_price) else float(mark_price),
-            None if pd.isna(open_price) else float(open_price),
-            None if pd.isna(unrealized) else float(unrealized),
-            open_datetime, snapshot_at
-        ))
-        saved += 1
-
-    cur.execute("""
-        INSERT OR REPLACE INTO position_snapshot_meta(account_id, snapshot_at)
-        VALUES (?, ?)
-    """, (account_id, snapshot_at))
-    conn.commit()
-    return saved
-
-def parse_campaigns_data(conn: sqlite3.Connection, account_id: str):
-    df = pd.read_sql_query("SELECT * FROM executions WHERE account_id = ? ORDER BY symbol, dt, exec_id", conn, params=(account_id,))
-    stops_df = pd.read_sql_query("SELECT * FROM campaign_stops WHERE account_id = ?", conn, params=(account_id,))
-    stops_map = {r["campaign_id"]: r for _, r in stops_df.iterrows()}
-  
-    def stop_for_campaign(campaign_id: str, symbol: str, start_date: str):
-        exact = stops_map.get(campaign_id)
-        if exact is not None:
-            return exact
-        # Резервно търсене по дата само за стари записи без _01/_02 индекс
-        if not re.search(r"_\d{2}$", campaign_id):
-            date_marker = f"_{start_date}_"
-            matches = stops_df[
-                (stops_df["symbol"] == symbol)
-                & stops_df["campaign_id"].astype(str).str.contains(date_marker, regex=False)
-            ]
-            return matches.iloc[0] if not matches.empty else None
-        return None
-
-    campaigns = []
-    open_positions = []
-
-    if df.empty:
-        return campaigns, open_positions
-
-    for symbol, group in df.groupby("symbol"):
-        net_qty = 0.0
-        camp_idx = 0
-        legs = []
-
-        for _, row in group.iterrows():
-            if abs(net_qty) < 1e-6:
-                camp_idx += 1
-                legs = []
-
-            legs.append(row)
-            net_qty = round(net_qty + row["qty"], 6)
-
-            if abs(net_qty) < 1e-6 and legs:
-                direction = 1 if legs[0]["qty"] > 0 else -1
-                opening_legs = [x for x in legs if x["qty"] * direction > 0]
-                closing_legs = [x for x in legs if x["qty"] * direction < 0]
-                opening_value = sum(abs(x["qty"]) * x["price"] for x in opening_legs)
-                opening_qty = sum(abs(x["qty"]) for x in opening_legs)
-                closing_value = sum(abs(x["qty"]) * x["price"] for x in closing_legs)
-                avg_entry = opening_value / opening_qty if opening_qty > 0 else 0.0
-                total_comm     = sum(x["commission"] for x in legs)
-                net_pnl        = direction * (closing_value - opening_value) - total_comm
-                ret_pct        = (net_pnl / opening_value) * 100 if opening_value > 0 else 0.0
-
-                first_open = opening_legs[0]
-                last_close = closing_legs[-1]
-                start_dt = datetime.strptime(first_open["dt"], "%Y-%m-%d %H:%M:%S")
-                end_dt   = datetime.strptime(last_close["dt"], "%Y-%m-%d %H:%M:%S")
-                hold_days = max((end_dt - start_dt).total_seconds() / 86400.0, 0.01)
-
-                camp_id = f"{account_id}_{symbol}_{start_dt.strftime('%Y%m%d')}_{camp_idx:02d}"
-                stop_info = stop_for_campaign(camp_id, symbol, start_dt.strftime("%Y%m%d"))
-                if stop_info is not None:
-                    camp_id = stop_info["campaign_id"]
-                init_risk = stop_info["initial_risk_amt"] if stop_info is not None else None
-                r_mult = (net_pnl / init_risk) if (init_risk and init_risk > 0) else None
-
-                campaigns.append({
-                    "campaign_id": camp_id,
-                    "symbol": symbol,
-                    "legs_count": len(legs),
-                    "entry_dt": first_open["dt"],
-                    "exit_dt": last_close["dt"],
-                    "hold_days": hold_days,
-                    "avg_entry": avg_entry,
-                    "invested": opening_value,
-                    "net_pnl": net_pnl,
-                    "ret_pct": ret_pct,
-                    "r_mult": r_mult,
-                    "comm": total_comm,
-                    "currency": first_open["currency"]
-                })
-                legs = []
-
-        if abs(net_qty) >= 1e-6 and legs:
-            direction = 1 if net_qty > 0 else -1
-            opening_legs = [x for x in legs if x["qty"] * direction > 0]
-            if not opening_legs:
-                continue
-            first_open = opening_legs[0]
-            start_dt = datetime.strptime(first_open["dt"], "%Y-%m-%d %H:%M:%S")
-            camp_id = f"{account_id}_{symbol}_{start_dt.strftime('%Y%m%d')}_{camp_idx:02d}"
-            stop_info = stop_for_campaign(camp_id, symbol, start_dt.strftime("%Y%m%d"))
-            if stop_info is not None:
-                camp_id = stop_info["campaign_id"]
-
-            opening_value = sum(abs(x["qty"]) * x["price"] for x in opening_legs)
-            opening_qty = sum(abs(x["qty"]) for x in opening_legs)
-            avg_entry = opening_value / opening_qty if opening_qty > 0 else 0.0
-
-            valid_close_prices = pd.to_numeric(group["close_price"], errors="coerce").dropna()
-            close_price = float(valid_close_prices.iloc[-1]) if not valid_close_prices.empty else None
-            open_positions.append({
-                "campaign_id": camp_id,
-                "symbol": symbol,
-                "net_qty": net_qty,
-                "avg_entry": avg_entry,
-                "legs_count": len(legs),
-                "commission": sum(x["commission"] for x in legs),
-                "close_price": close_price,
-                "currency": first_open["currency"],
-                "stop_info": stop_info,
-                "entry_dt": start_dt
-            })
-
-    return campaigns, open_positions
-
-
-def current_positions(conn: sqlite3.Connection, account_id: str, execution_positions: list[dict]) -> list[dict]:
-    snapshot = pd.read_sql_query(
-        "SELECT * FROM positions_current WHERE account_id = ? ORDER BY currency, symbol",
-        conn, params=(account_id,)
-    )
-    if snapshot.empty:
-        has_snapshot = conn.execute(
-            "SELECT 1 FROM position_snapshot_meta WHERE account_id = ?", (account_id,)
-        ).fetchone()
-        return [] if has_snapshot else execution_positions
-
-    derived_by_symbol = {(p["symbol"], p["currency"]): p for p in execution_positions}
-    stops_df = pd.read_sql_query(
-        "SELECT * FROM campaign_stops WHERE account_id = ?", conn, params=(account_id,)
-    )
-    stops_by_id = {row["campaign_id"]: row for _, row in stops_df.iterrows()}
-
-    positions = []
-    for _, row in snapshot.iterrows():
-        symbol = row["symbol"]
-        currency = row["currency"] or "N/A"
-        derived = derived_by_symbol.get((symbol, currency))
-        campaign_id = derived["campaign_id"] if derived else f"{account_id}_{currency}_{symbol}_POSITION"
-        positions.append({
-            "campaign_id": campaign_id,
-            "symbol": symbol,
-            "net_qty": row["quantity"],
-            "avg_entry": row["open_price"] if pd.notna(row["open_price"]) else (derived["avg_entry"] if derived else 0.0),
-            "legs_count": derived["legs_count"] if derived else 0,
-            "commission": derived["commission"] if derived else 0.0,
-            "close_price": row["mark_price"] if pd.notna(row["mark_price"]) else None,
-            "unrealized_pnl": row["unrealized_pnl"] if pd.notna(row["unrealized_pnl"]) else None,
-            "currency": currency,
-            "stop_info": derived["stop_info"] if derived else stops_by_id.get(campaign_id),
-            "entry_dt": derived["entry_dt"] if derived   else None
-        })
-    return positions
 
 def parse_sl_specs(specs: list[str], total_qty: float) -> tuple[float, list[dict]]:
     """
@@ -621,68 +161,236 @@ def parse_sl_specs(specs: list[str], total_qty: float) -> tuple[float, list[dict
     weighted_avg = weighted_sum / specified_qty
     return weighted_avg, legs
 
-def _find_open_position(conn: sqlite3.Connection, target_ref: str, account_id: str) -> dict | None:
+def select_account(store: JournalStore, account_ids: list[str] | None = None) -> str:
+    all_accounts = store.list_accounts()
+    if account_ids is None:
+        rows = [(a.account_id, a.account_alias, a.executions_count) for a in all_accounts]
+    else:
+        ids = sorted(set(account_ids))
+        if not ids:
+            raise RuntimeError(tr("Flex CSV не съдържа ClientAccountID.", "Flex CSV contains no ClientAccountID."))
+        alias_map = {a.account_id: a.account_alias for a in all_accounts}
+        rows = [(acc_id, alias_map.get(acc_id, "Empty"), 0) for acc_id in ids]
+        if len(rows) == 1:
+            return rows[0][0]
+    if not rows:
+        raise RuntimeError(tr("В базата няма акаунти.", "No accounts in the database."))
+    print(f"\n{BOLD}{tr('Избери акаунт: (q за изход)', 'Select account: (q to quit)')}{RESET}")
+    for i, (acc_id, alias, count) in enumerate(rows, 1):
+        print(f"  {i}. {acc_id} | {alias or 'Empty'} ({count} {tr('изпълнения', 'executions')})")
+    while True:
+        choice = input(tr("Номер на акаунт: ", "Account number: ")).strip()
+        if choice.lower() in ["q", "я"]:
+            raise SystemExit(0)
+        if choice.isdigit() and 1 <= int(choice) <= len(rows):
+            return rows[int(choice) - 1][0]
+        print(tr("Невалиден избор. Въведи номер от списъка.", "Invalid choice. Enter a number from the list."))
+
+def parse_campaigns_data(store: JournalStore, account_id: str):
+    execs = store.list_executions(account_id)
+    stops_map = store.get_campaign_stops(account_id)
+
+    def stop_for_campaign(campaign_id: str, symbol: str, start_date: str):
+        exact = stops_map.get(campaign_id)
+        if exact is not None:
+            return _stop_dto_to_dict(exact)
+        if not re.search(r"_\d{2}$", campaign_id):
+            date_marker = f"_{start_date}_"
+            for cid, dto in stops_map.items():
+                if dto.symbol == symbol and date_marker in cid:
+                    return _stop_dto_to_dict(dto)
+        return None
+
+    campaigns: list[dict] = []
+    open_positions: list[dict] = []
+    if not execs:
+        return campaigns, open_positions
+
+    by_symbol: dict[str, list[ExecutionDTO]] = {}
+    for ex in execs:
+        by_symbol.setdefault(ex.symbol, []).append(ex)
+
+    for symbol, group in by_symbol.items():
+        net_qty = 0.0
+        camp_idx = 0
+        legs: list[ExecutionDTO] = []
+
+        for ex in group:
+            if abs(net_qty) < 1e-6:
+                camp_idx += 1
+                legs = []
+            legs.append(ex)
+            net_qty = round(net_qty + ex.qty, 6)
+
+            if abs(net_qty) < 1e-6 and legs:
+                direction = 1 if legs[0].qty > 0 else -1
+                opening_legs = [x for x in legs if x.qty * direction > 0]
+                closing_legs = [x for x in legs if x.qty * direction < 0]
+                opening_value = sum(abs(x.qty) * x.price for x in opening_legs)
+                opening_qty = sum(abs(x.qty) for x in opening_legs)
+                closing_value = sum(abs(x.qty) * x.price for x in closing_legs)
+                avg_entry = opening_value / opening_qty if opening_qty > 0 else 0.0
+                total_comm = sum(x.commission for x in legs)
+                net_pnl = direction * (closing_value - opening_value) - total_comm
+                ret_pct = (net_pnl / opening_value) * 100 if opening_value > 0 else 0.0
+
+                first_open, last_close = opening_legs[0], closing_legs[-1]
+                start_dt = datetime.strptime(first_open.dt, "%Y-%m-%d %H:%M:%S")
+                end_dt = datetime.strptime(last_close.dt, "%Y-%m-%d %H:%M:%S")
+                hold_days = max((end_dt - start_dt).total_seconds() / 86400.0, 0.01)
+
+                camp_id = f"{account_id}_{symbol}_{start_dt.strftime('%Y%m%d')}_{camp_idx:02d}"
+                stop_info = stop_for_campaign(camp_id, symbol, start_dt.strftime("%Y%m%d"))
+                if stop_info is not None:
+                    camp_id = stop_info["campaign_id"]
+                init_risk = stop_info["initial_risk_amt"] if stop_info is not None else None
+                r_mult = (net_pnl / init_risk) if (init_risk and init_risk > 0) else None
+
+                campaigns.append({
+                    "campaign_id": camp_id,
+                    "symbol": symbol,
+                    "legs_count": len(legs),
+                    "entry_dt": first_open.dt,
+                    "exit_dt": last_close.dt,
+                    "hold_days": hold_days,
+                    "avg_entry": avg_entry,
+                    "invested": opening_value,
+                    "net_pnl": net_pnl,
+                    "ret_pct": ret_pct,
+                    "r_mult": r_mult,
+                    "comm": total_comm,
+                    "currency": first_open.currency,
+                })
+                legs = []
+
+        if abs(net_qty) >= 1e-6 and legs:
+            direction = 1 if net_qty > 0 else -1
+            opening_legs = [x for x in legs if x.qty * direction > 0]
+            if not opening_legs:
+                continue
+            first_open = opening_legs[0]
+            start_dt = datetime.strptime(first_open.dt, "%Y-%m-%d %H:%M:%S")
+            camp_id = f"{account_id}_{symbol}_{start_dt.strftime('%Y%m%d')}_{camp_idx:02d}"
+            stop_info = stop_for_campaign(camp_id, symbol, start_dt.strftime("%Y%m%d"))
+            if stop_info is not None:
+                camp_id = stop_info["campaign_id"]
+            opening_value = sum(abs(x.qty) * x.price for x in opening_legs)
+            opening_qty = sum(abs(x.qty) for x in opening_legs)
+            avg_entry = opening_value / opening_qty if opening_qty > 0 else 0.0
+            valid_closes = [x.close_price for x in group if x.close_price is not None]
+            open_positions.append({
+                "campaign_id": camp_id,
+                "symbol": symbol,
+                "net_qty": net_qty,
+                "avg_entry": avg_entry,
+                "legs_count": len(legs),
+                "commission": sum(x.commission for x in legs),
+                "close_price": valid_closes[-1] if valid_closes else None,
+                "currency": first_open.currency,
+                "stop_info": stop_info,
+                "entry_dt": start_dt,
+            })
+
+    return campaigns, open_positions
+
+def current_positions(store: JournalStore, account_id: str, execution_positions: list[dict]) -> list[dict]:
+    snap_items, has_snapshot = store.list_positions_snapshot(account_id)
+    if not snap_items:
+        return [] if has_snapshot else execution_positions
+
+    derived_by_symbol = {(p["symbol"], p["currency"]): p for p in execution_positions}
+    stops_map = store.get_campaign_stops(account_id)
+
+    positions: list[dict] = []
+    for item in snap_items:
+        derived = derived_by_symbol.get((item.symbol, item.currency))
+        campaign_id = derived["campaign_id"] if derived else f"{account_id}_{item.currency}_{item.symbol}_POSITION"
+        positions.append({
+            "campaign_id": campaign_id,
+            "symbol": item.symbol,
+            "net_qty": item.quantity,
+            "avg_entry": item.open_price if item.open_price is not None else (derived["avg_entry"] if derived else 0.0),
+            "legs_count": derived["legs_count"] if derived else 0,
+            "commission": derived["commission"] if derived else 0.0,
+            "close_price": item.mark_price,
+            "unrealized_pnl": item.unrealized_pnl,
+            "currency": item.currency,
+            "stop_info": derived["stop_info"] if derived else _stop_dto_to_dict(stops_map.get(campaign_id)),
+            "entry_dt": derived["entry_dt"] if derived else None,
+        })
+    return positions
+
+def _find_open_position(store: JournalStore, target_ref: str, account_id: str) -> dict | None:
     ref = target_ref.upper().strip()
-    _, execution_positions = parse_campaigns_data(conn, account_id)
-    open_positions = current_positions(conn, account_id, execution_positions)
+    _, execution_positions = parse_campaigns_data(store, account_id)
+    open_positions = current_positions(store, account_id, execution_positions)
     return next(
         (p for p in open_positions if p["symbol"].upper() == ref or p["campaign_id"].upper() == ref),
         None,
     )
 
-def set_stop_loss(conn: sqlite3.Connection, symbol: str, sl_specs: list[str], account_id: str):
+def set_stop_loss(store: JournalStore, symbol: str, sl_specs: list[str], account_id: str) -> None:
     symbol = symbol.upper().strip()
-
-    target = _find_open_position(conn, symbol, account_id)
+    target = _find_open_position(store, symbol, account_id)
     if not target:
         print(f"{RED}{tr('Не е намерена отворена позиция за', 'No open position found for')} {symbol}.{RESET}")
         return
 
     sl_price, legs = parse_sl_specs(sl_specs, target["net_qty"])
-    legs_json = json.dumps(legs)
-
+    sl_dtos = tuple(PriceLegDTO(qty=float(l["qty"]), price=float(l["price"])) for l in legs)
     camp_id = target["campaign_id"]
     avg_entry = target["avg_entry"]
     qty = abs(target["net_qty"])
     risk_per_share = max(avg_entry - sl_price, 0.0) if target["net_qty"] > 0 else max(sl_price - avg_entry, 0.0)
     total_risk_amt = round(risk_per_share * qty, 2)
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-    cur = conn.cursor()
-    cur.execute("SELECT initial_sl, initial_risk_amt FROM campaign_stops WHERE campaign_id = ?", (camp_id,))
-    existing = cur.fetchone()
-
-    legs_text = ", ".join(f"{l['qty']:g}@{l['price']:.2f}" for l in legs)
+ 
+    existing = store.get_campaign_stops(account_id).get(camp_id)
+    legs_text = ", ".join(f"{l.qty:g}@{l.price:.2f}" for l in sl_dtos)
 
     if existing:
         is_resetting_initial = (
-            existing[1] is None
-            or existing[1] <= 0
-            or abs(float(existing[0]) - sl_price) < 1e-4
+            existing.initial_risk_amt <= 0
+            or abs(existing.initial_sl - sl_price) < 1e-4
         )
-        new_init_risk = total_risk_amt if is_resetting_initial else existing[1]
-        new_init_sl = sl_price if is_resetting_initial else existing[0]
-        cur.execute("""
-            UPDATE campaign_stops
-            SET initial_sl = ?, current_sl = ?, initial_risk_amt = ?, sl_legs = ?, updated_at = ?
-            WHERE campaign_id = ?
-        """, (new_init_sl, sl_price, new_init_risk, legs_json, now_str, camp_id))
-        init_r_locked = new_init_risk
-        print(f"{GREEN}{tr('Обновен SL за', 'Updated SL for')} {camp_id}: [{legs_text}] ({tr('Среден', 'Avg')}: {sl_price:.2f} | {tr('Първоначален 1R заключен', 'Initial 1R locked')}: {init_r_locked:.2f} {target['currency']}){RESET}")
+        new_init_risk = total_risk_amt if is_resetting_initial else existing.initial_risk_amt
+        new_init_sl = sl_price if is_resetting_initial else existing.initial_sl
+        store.save_campaign_stop(
+            CampaignStopDTO(
+                campaign_id=camp_id,
+                account_id=account_id,
+                symbol=symbol,
+                initial_sl=new_init_sl,
+                current_sl=sl_price,
+                initial_risk_amt=new_init_risk,
+                updated_at=now_str,
+                sl_legs=sl_dtos,
+                tp_legs=existing.tp_legs,
+            )
+        )
+        print(f"{GREEN}{tr('Обновен SL за', 'Updated SL for')} {camp_id}: [{legs_text}] ({tr('Среден', 'Avg')}: {sl_price:.2f} | {tr('Първоначален 1R заключен', 'Initial 1R locked')}: {new_init_risk:.2f} {target['currency']}){RESET}")
     else:
-        cur.execute("""
-            INSERT INTO campaign_stops (campaign_id, symbol, initial_sl, current_sl, initial_risk_amt, updated_at, account_id, sl_legs)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """, (camp_id, symbol, sl_price, sl_price, total_risk_amt, now_str, account_id, legs_json))
+        store.save_campaign_stop(
+            CampaignStopDTO(
+                campaign_id=camp_id,
+                account_id=account_id,
+                symbol=symbol,
+                initial_sl=sl_price,
+                current_sl=sl_price,
+                initial_risk_amt=total_risk_amt,
+                updated_at=now_str,
+                sl_legs=sl_dtos,
+                tp_legs=(),
+            )
+        )
         print(f"{GREEN}{tr('Записан начален SL за', 'Saved initial SL for')} {camp_id}: [{legs_text}] ({tr('Среден', 'Avg')}: {sl_price:.2f}) | {tr('Заключен 1R риск', 'Locked 1R risk')}: {BOLD}{total_risk_amt:.2f} {target['currency']}{RESET}")
 
-    conn.commit()
 
-def set_breakeven_stop(conn: sqlite3.Connection, symbol: str, account_id: str) -> None:
+def set_breakeven_stop(store: JournalStore, symbol: str, account_id: str) -> None:
     """Мести текущия SL на нетния вход (avg_entry + комисиони от IBKR), запазвайки initial_risk_amt."""
     symbol = symbol.upper().strip()
 
-    target = _find_open_position(conn, symbol, account_id)
+    target = _find_open_position(store, symbol, account_id)
     if not target:
         print(f"{RED}{tr('Не е намерена отворена позиция за', 'No open position found for')} {symbol}.{RESET}")
         return
@@ -695,12 +403,12 @@ def set_breakeven_stop(conn: sqlite3.Connection, symbol: str, account_id: str) -
     comm_per_share = float(target.get("commission") or 0.0) / qty
     be_price = round(avg_entry + comm_per_share if is_long else avg_entry - comm_per_share, 2)
 
-    set_stop_loss(conn, symbol, [f"{be_price:.2f}"], account_id)
+    set_stop_loss(store, symbol, [f"{be_price:.2f}"], account_id)
 
-def set_take_profit(conn: sqlite3.Connection, symbol: str, tp_specs: list[str], account_id: str) -> None:
+
+def set_take_profit(store: JournalStore, symbol: str, tp_specs: list[str], account_id: str) -> None:
     symbol = symbol.upper().strip()
-
-    target = _find_open_position(conn, symbol, account_id)
+    target = _find_open_position(store, symbol, account_id)
     if not target:
         print(f"{RED}{tr('Не е намерена отворена позиция за', 'No open position found for')} {symbol}.{RESET}")
         return
@@ -708,28 +416,29 @@ def set_take_profit(conn: sqlite3.Connection, symbol: str, tp_specs: list[str], 
     _, legs = parse_sl_specs(tp_specs, target["net_qty"])
     is_long = float(target["net_qty"]) > 0
     legs = sorted(legs, key=lambda x: float(x["price"]), reverse=not is_long)
-    legs_json = json.dumps(legs)
+    tp_dtos = tuple(PriceLegDTO(qty=float(l["qty"]), price=float(l["price"])) for l in legs)
     camp_id = target["campaign_id"]
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-    cur = conn.cursor()
-    cur.execute("SELECT 1 FROM campaign_stops WHERE campaign_id = ?", (camp_id,))
-    if cur.fetchone():
-        cur.execute("UPDATE campaign_stops SET tp_legs = ?, updated_at = ? WHERE campaign_id = ?", (legs_json, now_str, camp_id))
-    else:
-        cur.execute(
-            "INSERT INTO campaign_stops (campaign_id, symbol, initial_sl, current_sl, initial_risk_amt, updated_at, account_id, tp_legs) VALUES (?, ?, 0, 0, 0, ?, ?, ?)",
-            (camp_id, symbol, now_str, account_id, legs_json),
+    existing = store.get_campaign_stops(account_id).get(camp_id)
+    store.save_campaign_stop(
+        CampaignStopDTO(
+            campaign_id=camp_id,
+            account_id=account_id,
+            symbol=symbol,
+            initial_sl=existing.initial_sl if existing else 0.0,
+            current_sl=existing.current_sl if existing else 0.0,
+            initial_risk_amt=existing.initial_risk_amt if existing else 0.0,
+            updated_at=now_str,
+            sl_legs=existing.sl_legs if existing else (),
+            tp_legs=tp_dtos,
         )
-    conn.commit()
-    legs_text = ", ".join(f"{l['qty']:g}@{l['price']:.2f}" for l in legs)
+    )
+    legs_text = ", ".join(f"{l.qty:g}@{l.price:.2f}" for l in tp_dtos)
     print(f"{GREEN}{tr('Записани целеви нива за', 'Saved target levels for')} {camp_id}: [{legs_text}]{RESET}")
 
-
-def auto_sync_tp_quantities(conn: sqlite3.Connection, open_positions: list[dict]) -> None:
+def auto_sync_tp_quantities(store: JournalStore, open_positions: list[dict]) -> None:
     """Премахва изпълнените най-ниски TP стъпала при частично прибиране на печалба."""
-    cur = conn.cursor()
-    updated = False
     for p in open_positions:
         st = p.get("stop_info")
         if st is None or (hasattr(st, "empty") and st.empty):
@@ -753,14 +462,23 @@ def auto_sync_tp_quantities(conn: sqlite3.Connection, open_positions: list[dict]
                 kept_legs.append({"qty": round(take, 4), "price": float(leg["price"])})
                 remaining -= take
             kept_legs.sort(key=lambda x: float(x["price"]), reverse=not is_long)
-            new_json = json.dumps(kept_legs)
-            cur.execute("UPDATE campaign_stops SET tp_legs = ? WHERE campaign_id = ?", (new_json, p["campaign_id"]))
-            st["tp_legs"] = new_json
-            updated = True
+            existing = store.get_campaign_stops(st["account_id"]).get(p["campaign_id"])
+            if existing:
+                store.save_campaign_stop(
+                    CampaignStopDTO(
+                        campaign_id=existing.campaign_id,
+                        account_id=existing.account_id,
+                        symbol=existing.symbol,
+                        initial_sl=existing.initial_sl,
+                        current_sl=existing.current_sl,
+                        initial_risk_amt=existing.initial_risk_amt,
+                        updated_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                        sl_legs=existing.sl_legs,
+                        tp_legs=tuple(PriceLegDTO(qty=l["qty"], price=l["price"]) for l in kept_legs),
+                    )
+                )
+            st["tp_legs"] = json.dumps(kept_legs)
             print(f"{CYAN}[AUTO-SYNC TP] {p['symbol']} ({p['campaign_id']}): {tr('TP стъпалата са обновени за оставащите', 'TP legs synced to remaining')} {actual_qty:g}{RESET}")
-    if updated:
-        conn.commit()
-
 
 
 def print_header(
@@ -878,17 +596,17 @@ def _format_current_price(price: float | None, is_green_bar: bool | None) -> str
 
 
 def print_report(
-    conn: sqlite3.Connection,
+    store: JournalStore,
     account_id: str,
     closed_limit: int | None = 5,
     date_from: str | None = None,
     date_to: str | None = None,
 ):
-    campaigns, execution_positions = parse_campaigns_data(conn, account_id)
-    open_positions = current_positions(conn, account_id, execution_positions)
+    campaigns, execution_positions = parse_campaigns_data(store, account_id)
+    open_positions = current_positions(store, account_id, execution_positions)
 
-    auto_sync_sl_quantities(conn, open_positions)
-    auto_sync_tp_quantities(conn, open_positions)
+    auto_sync_sl_quantities(store, open_positions)
+    auto_sync_tp_quantities(store, open_positions)
 
     live_quotes = (
         fetch_live_prices_with_bar_directions([p["symbol"] for p in open_positions])
@@ -935,7 +653,7 @@ def print_report(
             print(f"{r['campaign_id']:<27} {r['legs_count']:>5} {r['entry_dt']:<19} {r['exit_dt']:<19} {r['hold_days']:>6.1f} {YELLOW}{r['comm']:>6.2f}${RESET} {c}{r['net_pnl']:>+9.2f}${RESET} {c}{r['ret_pct']:>+6.2f}%{RESET} {c}{r_str}{RESET}")
             
         if closed_limit is not None and len(all_cdf ) > closed_limit:
-            print(f"{CYAN}{tr(f'Показани последните {closed_limit} от общо {len(cdf)} затворени кампании (--closed all за всички).', f'Showing last {closed_limit} of {len(cdf)} closed campaigns (--closed all for all).')}{RESET}")
+            print(f"{CYAN}{tr(f'Показани последните {closed_limit} от общо {len(all_cdf)} затворени кампании (--closed all за всички).', f'Showing last {closed_limit} of {len(cdf)} closed campaigns (--closed all for all).')}{RESET}")
 
     # Таблица с отворени кампании (симетрични ценови колони + ЦЕЛ (% / R) и РИСК %)
     if open_positions:
@@ -1093,7 +811,7 @@ def print_report(
             f"({risky_cnt} {tr('рискови', 'at-risk')} / {riskfree_cnt} {tr('без риск', 'risk-free')}){locked_str}{unprot_str}"
         )  
 
-def handle_report(conn: sqlite3.Connection) -> str | None:
+def handle_report(store: JournalStore) -> str | None:
     print(f"{CYAN}{tr('Свързване с IBKR Flex Web Service', 'Connecting to IBKR Flex Web Service')} (Query ID: {report_data['QUERY_ID']})...{RESET}")
     profile = FlexProfile(
         name="Active",
@@ -1110,7 +828,6 @@ def handle_report(conn: sqlite3.Connection) -> str | None:
         print(f"{YELLOW}{tr('Flex отчетът е празен и не съдържа ClientAccountID.', 'Flex report is empty and contains no ClientAccountID.')}{RESET}")
         return None
 
-    store = JournalStore(DB_PATH)
     seen_accounts: dict[str, str] = {}
     for item in (*stmt.trades, *stmt.open_positions):
         acc = item.account_id.strip()
@@ -1119,7 +836,7 @@ def handle_report(conn: sqlite3.Connection) -> str | None:
     for acc, alias in seen_accounts.items():
         store.upsert_account(acc, alias)
 
-    account_id = select_account(conn, sorted(seen_accounts))
+    account_id = select_account(store, sorted(seen_accounts))
 
     exec_dtos = [
         ExecutionDTO(
@@ -1299,16 +1016,15 @@ if __name__ == "__main__":
         parser.error(tr("--closed приема число (напр. 0, 5) или 'all'.", "--closed accepts a number (e.g. 0, 5) or 'all'."))
 
     mode = handle_mode(args.m)
-    conn = init_db()
+    store = JournalStore(DB_PATH)
 
     if mode == "o":
         print(f"{YELLOW}{tr('Офлайн режим: използват се само акаунтите, записани в базата.', 'Offline mode: using only accounts already in the database.')}{RESET}")
-        account_id = select_account(conn)
+        account_id = select_account(store)
     else:
         print(f"{CYAN}{tr('Онлайн режим:', 'Online mode:')} {'real' if mode in ('r', 'р') else 'demo'}{RESET}")
-        account_id = handle_report(conn)
+        account_id = handle_report(store)
         if account_id is None:
-            conn.close()
             raise SystemExit(0)
 
     if args.sl:
@@ -1316,22 +1032,22 @@ if __name__ == "__main__":
             parser.error(tr("--sl изисква символ и поне една цена/част (напр. --sl WMT 5@124.29 5@125.78)",
                             "--sl requires a symbol and at least one price/leg (e.g. --sl WMT 5@124.29 5@125.78)"))
         try:
-            set_stop_loss(conn, args.sl[0], args.sl[1:], account_id)
+            set_stop_loss(store, args.sl[0], args.sl[1:], account_id)
         except ValueError as err:
             parser.error(str(err))
 
     if args.be:
-        set_breakeven_stop(conn, args.be, account_id)
+        set_breakeven_stop(store, args.be, account_id)
 
     if args.tp:
         if len(args.tp) < 2:
             parser.error(tr("--tp изисква символ и поне една цена/част (напр. --tp WMT 5@125.00 5@126.00)",
                             "--tp requires a symbol and at least one price/leg (e.g. --tp WMT 5@125.00 5@126.00)"))
         try:
-            set_take_profit(conn, args.tp[0], args.tp[1:], account_id)
+            set_take_profit(store, args.tp[0], args.tp[1:], account_id)
         except ValueError as err:
             parser.error(str(err))
 
     eff_from = None if args.all_time else args.date_from
     eff_to = None if args.all_time else args.date_to
-    print_report(conn, account_id, closed_limit=closed_limit, date_from=eff_from, date_to=eff_to)
+    print_report(store, account_id, closed_limit=closed_limit, date_from=eff_from, date_to=eff_to)

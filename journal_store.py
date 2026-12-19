@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 import json
-import shutil
-import sqlite3
+import shutil 
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -410,3 +409,96 @@ class JournalStore:
         with self._connect() as conn:
             cur = conn.execute("DELETE FROM trade_plans WHERE id = ?", (plan_id,))
             return cur.rowcount > 0
+
+    def list_archived_plans(
+        self,
+        since_date: str | None = None,
+        mode: str | None = None,
+        plan_type: str | None = None,
+    ) -> list[TradePlanDTO]:
+        clauses = ["status != 'PENDING'"]
+        params: list[str] = []
+        if since_date:
+            clauses.append("plan_date >= ?")
+            params.append(since_date)
+        if mode:
+            clauses.append("mode = ?")
+            params.append(mode.upper())
+        if plan_type:
+            clauses.append("plan_type = ?")
+            params.append(plan_type)
+        sql = (
+            f"SELECT * FROM trade_plans WHERE {' AND '.join(clauses)} "
+            "ORDER BY plan_date DESC, id DESC"
+        )
+        with self._connect() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [self._row_to_plan(r) for r in rows]
+
+    def list_executions(self, account_id: str) -> list[ExecutionDTO]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT exec_id, account_id, symbol, side, qty, price,
+                       commission, realized_pnl, dt, currency,
+                       trade_id, order_id, orig_order_id, close_price
+                FROM executions
+                WHERE account_id = ?
+                ORDER BY symbol, dt, exec_id
+                """,
+                (account_id,),
+            ).fetchall()
+        return [
+            ExecutionDTO(
+                exec_id=r["exec_id"],
+                account_id=r["account_id"],
+                symbol=r["symbol"],
+                side=r["side"] or "",
+                qty=float(r["qty"] or 0.0),
+                price=float(r["price"] or 0.0),
+                commission=float(r["commission"] or 0.0),
+                realized_pnl=float(r["realized_pnl"] or 0.0),
+                dt=r["dt"] or "",
+                currency=r["currency"] or "N/A",
+                trade_id=r["trade_id"] or "",
+                order_id=r["order_id"] or "",
+                orig_order_id=r["orig_order_id"] or "",
+                close_price=float(r["close_price"]) if r["close_price"] is not None else None,
+            )
+            for r in rows
+        ]
+
+    def list_positions_snapshot(self, account_id: str) -> tuple[list[PositionSnapshotDTO], bool]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT account_id, position_key, symbol, currency, quantity,
+                       conid, mark_price, open_price, unrealized_pnl,
+                       open_datetime, snapshot_at
+                FROM positions_current
+                WHERE account_id = ?
+                ORDER BY currency, symbol
+                """,
+                (account_id,),
+            ).fetchall()
+            meta = conn.execute(
+                "SELECT 1 FROM position_snapshot_meta WHERE account_id = ?",
+                (account_id,),
+            ).fetchone()
+        items = [
+            PositionSnapshotDTO(
+                account_id=r["account_id"],
+                position_key=r["position_key"],
+                symbol=r["symbol"],
+                currency=r["currency"] or "N/A",
+                quantity=float(r["quantity"] or 0.0),
+                conid=r["conid"],
+                mark_price=float(r["mark_price"]) if r["mark_price"] is not None else None,
+                open_price=float(r["open_price"]) if r["open_price"] is not None else None,
+                unrealized_pnl=float(r["unrealized_pnl"]) if r["unrealized_pnl"] is not None else None,
+                open_datetime=r["open_datetime"] or "",
+                snapshot_at=r["snapshot_at"] or "",
+            )
+            for r in rows
+        ]
+        return items, (meta is not None)
