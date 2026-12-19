@@ -9,6 +9,9 @@ allocated_cash.json
 data/
 cfg/flex_query_cfg.json
 
+*.db.bak*
+*.sqlite3.bak*
+
 # Python
 __pycache__/
 *.py[cod]

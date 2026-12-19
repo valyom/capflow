@@ -11,6 +11,7 @@ from datetime import datetime
 from i18n import configure_from_argv, set_language, tr
 from ibkr_flex import fetch_flex_statement_csv, parse_flex_csv, FlexProfile
 from prices import fetch_live_prices_with_bar_directions
+from journal_store import ExecutionDTO, JournalStore, PositionSnapshotDTO
 
 # === КОНФИГУРАЦИЯ ===
 # DEMO 1Year long : 216509060521778423042438
@@ -1106,88 +1107,58 @@ def handle_report(conn: sqlite3.Connection) -> str | None:
 
     stmt = parse_flex_csv(csv_text)
     if not stmt.open_positions and not stmt.trades:
-        print(f"{YELLOW}{tr('Flex отчетът е празен и не съдържа ClientAccountID. Акаунтът ще бъде създаден автоматично, когато отчетът включи първа сделка или позиция.', 'Flex report is empty and contains no ClientAccountID. The account will be created automatically when the report includes its first trade or position.')}{RESET}")
+        print(f"{YELLOW}{tr('Flex отчетът е празен и не съдържа ClientAccountID.', 'Flex report is empty and contains no ClientAccountID.')}{RESET}")
         return None
 
-    # Синхронизираме акаунтите (account_id, account_alias)
-    cur = conn.cursor()
-    seen_accounts: set[str] = set()
+    store = JournalStore(DB_PATH)
+    seen_accounts: dict[str, str] = {}
     for item in (*stmt.trades, *stmt.open_positions):
         acc = item.account_id.strip()
-        if not acc:
-            continue
-        seen_accounts.add(acc)
-        alias = item.account_alias.strip() or "Empty"
-        cur.execute(
-            """
-            INSERT INTO accounts(account_id, account_alias) VALUES (?, ?)
-            ON CONFLICT(account_id) DO UPDATE SET account_alias = excluded.account_alias
-            """,
-            (acc, alias),
-        )
-    conn.commit()
+        if acc:
+            seen_accounts[acc] = item.account_alias.strip() or seen_accounts.get(acc, "Empty")
+    for acc, alias in seen_accounts.items():
+        store.upsert_account(acc, alias)
 
     account_id = select_account(conn, sorted(seen_accounts))
 
-    # Запис на новите изпълнения (само реални инструменти за избрания акаунт, без FX двойки)
-    added = 0
-    for t in stmt.trades:
-        if t.account_id != account_id or "." in t.symbol or t.quantity == 0:
-            continue
-        dt_iso = t.executed_at.strftime("%Y-%m-%d %H:%M:%S")
-        side = t.buy_sell or ("BUY" if t.quantity > 0 else "SELL")
-        close_p = float(t.close_price) if t.close_price is not None else None
-        cur.execute(
-            """
-            INSERT OR IGNORE INTO executions
-            (exec_id, trade_id, order_id, orig_order_id, symbol, side, qty, price, commission, realized_pnl, dt, currency, account_id, close_price)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                t.exec_id, t.trade_id, t.order_id, t.orig_order_id, t.symbol, side,
-                float(t.quantity), float(t.price), abs(float(t.commission)),
-                float(t.realized_pnl), dt_iso, t.currency or "N/A", account_id, close_p,
-            ),
+    exec_dtos = [
+        ExecutionDTO(
+            exec_id=t.exec_id,
+            account_id=account_id,
+            symbol=t.symbol,
+            side=t.buy_sell or ("BUY" if t.quantity > 0 else "SELL"),
+            qty=float(t.quantity),
+            price=float(t.price),
+            commission=abs(float(t.commission)),
+            realized_pnl=float(t.realized_pnl),
+            dt=t.executed_at.strftime("%Y-%m-%d %H:%M:%S"),
+            currency=t.currency or "N/A",
+            trade_id=t.trade_id,
+            order_id=t.order_id,
+            orig_order_id=t.orig_order_id,
+            close_price=float(t.close_price) if t.close_price is not None else None,
         )
-        if cur.rowcount > 0:
-            added += 1
-        cur.execute(
-            """
-            UPDATE executions
-            SET currency = ?, close_price = COALESCE(?, close_price)
-            WHERE exec_id = ? AND account_id = ?
-            """,
-            (t.currency or "N/A", close_p, t.exec_id, account_id),
-        )
+        for t in stmt.trades
+        if t.account_id == account_id and "." not in t.symbol and t.quantity != 0
+    ]
+    added = store.save_executions(exec_dtos)
 
-    # Обновяване на snapshot-а с текущите позиции за избрания акаунт
-    snapshot_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    cur.execute("DELETE FROM positions_current WHERE account_id = ?", (account_id,))
-    position_count = 0
-    for p in stmt.open_positions:
-        if p.account_id != account_id or p.quantity == 0:
-            continue
-        position_key = f"{p.currency}:{p.symbol}"
-        cur.execute(
-            """
-            INSERT OR REPLACE INTO positions_current
-            (account_id, position_key, conid, currency, symbol, quantity, mark_price,
-             open_price, unrealized_pnl, open_datetime, snapshot_at)
-            VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                account_id, position_key, p.currency or "N/A", p.symbol, float(p.quantity),
-                float(p.mark_price), float(p.open_price), float(p.unrealized_pnl),
-                p.open_datetime, snapshot_at,
-            ),
+    pos_dtos = [
+        PositionSnapshotDTO(
+            account_id=account_id,
+            position_key=f"{p.currency or 'N/A'}:{p.symbol}",
+            symbol=p.symbol,
+            currency=p.currency or "N/A",
+            quantity=float(p.quantity),
+            mark_price=float(p.mark_price),
+            open_price=float(p.open_price),
+            unrealized_pnl=float(p.unrealized_pnl),
+            open_datetime=p.open_datetime,
         )
-        position_count += 1
-
-    cur.execute(
-        "INSERT OR REPLACE INTO position_snapshot_meta(account_id, snapshot_at) VALUES (?, ?)",
-        (account_id, snapshot_at),
-    )
-    conn.commit()
+        for p in stmt.open_positions
+        if p.account_id == account_id and p.quantity != 0
+    ]
+    position_count = store.replace_positions_snapshot(account_id, pos_dtos)
 
     print(f"{tr('Записани нови изпълнения в', 'New executions saved to')} {DB_PATH}: {BOLD}{added}{RESET}")
     print(f"{tr('Обновени позиции за', 'Updated positions for')} {account_id}: {BOLD}{position_count}{RESET}")
