@@ -1,6 +1,7 @@
 import argparse
 import re
 import sys
+from help_prints import BOLD, CYAN, GREEN, RED, RESET, YELLOW, ANSI_RE, pad_ansi
 import numpy as np
 import pandas as pd 
 
@@ -13,22 +14,6 @@ from portfolio_data import (
 )
 from prices import fetch_close_history
 from trade_store import DEFAULT_DATABASE_PATH #DEFAULT_DATABASE_PATH = Path(__file__).resolve().with_name("trades.sqlite3")
-
-# Стандартни ANSI цветове за Linux/WSL терминал
-GREEN  = "\033[92m"
-YELLOW = "\033[93m"
-RED    = "\033[91m"
-CYAN   = "\033[96m"
-BOLD   = "\033[1m"
-RESET  = "\033[0m"
-
-ANSI_RE = re.compile(r"\033\[[0-9;]*m")
-
-
-def pad_ansi(text: str, width: int, align: str = "<") -> str:
-    visible_len = len(ANSI_RE.sub("", text))
-    pad = max(width - visible_len, 0)
-    return f"{text}{' ' * pad}" if align == "<" else f"{' ' * pad}{text}"
 
 
 def color_val(val, good_cond, warn_cond, fmt):

@@ -2,7 +2,6 @@ import re
 
 import argparse
 import datetime
-import sqlite3
 import sys
 
 from help_prints import GREEN, YELLOW, CYAN, RED, BOLD, RESET, pad_ansi
@@ -55,42 +54,6 @@ def normalize_type(raw: str | None) -> str | None:
     if val in ("L", "LONG", "ETF"):
         return "LONG"
     return val
-
-def get_connection() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_FILE)
-    conn.row_factory = sqlite3.Row
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS trade_plans (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            plan_date TEXT NOT NULL,
-            ticker TEXT NOT NULL,
-            qty INTEGER NOT NULL,
-            entry_price REAL NOT NULL,
-            sl_price REAL NOT NULL DEFAULT 0.0,
-            tp_price REAL NOT NULL DEFAULT 0.0,
-            mode TEXT NOT NULL DEFAULT 'D',
-            plan_type TEXT NOT NULL DEFAULT 'SWING',
-            status TEXT NOT NULL DEFAULT 'PENDING',
-            note TEXT DEFAULT '',
-            created_at TEXT NOT NULL,
-            closed_at TEXT
-        )
-    """)
-    # Автоматична миграция на стари бази данни.
-    cols = [r["name"] for r in conn.execute("PRAGMA table_info(trade_plans)").fetchall()]
-    if "plan_type" not in cols:
-        conn.execute("ALTER TABLE trade_plans ADD COLUMN plan_type TEXT NOT NULL DEFAULT 'SWING'")
-    if "executed_entry_price" not in cols:
-        conn.execute("ALTER TABLE trade_plans ADD COLUMN executed_entry_price REAL")
-    conn.execute(
-        """
-        UPDATE trade_plans
-        SET executed_entry_price = entry_price
-        WHERE status = 'EXECUTED' AND executed_entry_price IS NULL
-        """
-    )
-    conn.commit()
-    return conn
 
 def add_plan(args) -> None:
     ticker = args.add.upper().strip()
@@ -223,6 +186,71 @@ def show_active(mode_filter: str | None = None, type_filter: str | None = None, 
     if long_rows and type_filter in (None, "LONG"):
         _print_long_table(long_rows, prices)
 
+def _print_long_table(rows: list[TradePlanDTO], prices: dict[str, tuple[float, bool | None]]) -> None:
+    print(f"\n{BOLD}=== {tr('ПЛАНИРАНИ LONG / ETF ИНВЕСТИЦИИ (АКТИВНИ: PENDING)', 'PLANNED LONG / ETF INVESTMENTS (ACTIVE: PENDING)')} ==={RESET}")
+    sep = "-" * 116
+    print(sep)
+    hdr = (
+        f"{pad_ansi('ID', 3, '>')} | "
+        f"{pad_ansi(tr('ДАТА', 'DATE'), 10)} | "
+        f"{pad_ansi(tr('ТИКЕР', 'TICKER'), 8)} | "
+        f"{pad_ansi(tr('ДЯЛОВЕ', 'QTY'), 6, '>')} | "
+        f"{pad_ansi(tr('ЦЕЛ ВХОД', 'LIMIT'), 9, '>')} | "
+        f"{pad_ansi(tr('СЕГА', 'NOW'), 8, '>')} | "
+        f"{pad_ansi(tr('ДО ВХОД', 'TO LIMIT'), 9, '>')} | "
+        f"{pad_ansi(tr('ИНВЕСТИЦИЯ', 'AMOUNT'), 11, '>')} | "
+        f"{pad_ansi('R/D', 3)} | "
+        f"{pad_ansi(tr('СТАТУС / КОМЕНТАР', 'STATUS / NOTE'), 30)}"
+    )
+    print(hdr)
+    print(sep)
+
+    total_planned = 0.0
+    for r in rows:
+        t = r.ticker
+        entry = float(r.entry_price)
+        qty = int(r.qty)
+        mode = r.mode
+        amount = qty * entry
+        total_planned += amount
+
+        quote = prices.get(t)
+        if quote is not None:
+            curr_p, is_green_bar = quote
+            price_color = GREEN if is_green_bar is True else (RED if is_green_bar is False else RESET)
+            now_txt = f"{price_color}{curr_p:>8.2f}{RESET}"
+            # При LONG купуваме на отстъпка (когато СЕГА <= ЦЕЛ ВХОД)
+            diff_pct = (entry - curr_p) / curr_p
+            if curr_p <= entry:
+                dist_txt = f"{GREEN}{BOLD}{tr('В ЗОНА!', 'IN ZONE!')}{RESET}"
+                alert_prefix = f"{GREEN}[ГОТОВ]{RESET} "
+            elif abs(diff_pct) <= 0.015:
+                dist_txt = f"{YELLOW}{diff_pct:>+8.2%}{RESET}"
+                alert_prefix = f"{YELLOW}[БЛИЗО]{RESET} "
+            else:
+                dist_txt = f"{diff_pct:>+8.2%}"
+                alert_prefix = ""
+        else:
+            now_txt = f"{'---':>8}"
+            dist_txt = f"{'---':>9}"
+            alert_prefix = ""
+
+        mode_col = CYAN if mode == "R" else YELLOW
+        print(
+            f"{r.id:>3} | "
+            f"{r.plan_date:<10} | "
+            f"{BOLD}{pad_ansi(t, 8)}{RESET} | "
+            f"{qty:>6} | "
+            f"{entry:>9.2f} | "
+            f"{now_txt} | "
+            f"{pad_ansi(dist_txt, 9, '>')} | "
+            f"{amount:>11,.2f} | "
+            f"{mode_col}{pad_ansi(mode, 3)}{RESET} | "
+            f"{alert_prefix}{format_note(r.note)}"
+        )
+    print(sep)
+    print(f"{BOLD}{tr('Общо планиран капитал (LONG)', 'Total planned capital (LONG)')}: {total_planned:,.2f}{RESET}")
+
 def _print_swing_table(
     rows: list[TradePlanDTO],
     prices: dict[str, tuple[float, bool | None]],
@@ -312,7 +340,7 @@ def _print_swing_table(
             f"{total_1r:>7.2f} $ | "
             f"{pad_ansi(rmult_txt, 6, '>')} | "
             f"{mode_col}{pad_ansi(mode, 3)}{RESET} | "
-            f"{alert_prefix}{format_note(r['note'])}"
+            f"{alert_prefix}{format_note(r.note)}"
         )
     print(sep)
     cap_warn = f" {YELLOW}[!] {tr('Над 4 реални (R) плана!', 'Over 4 real (R) plans!')}{RESET}" if real_plans_cnt > 4 else ""
@@ -321,16 +349,34 @@ def _print_swing_table(
         f"{tr('Общ 1R риск', 'Total 1R risk')}: {total_risk:,.2f} $ ({len(rows)} {tr('планове', 'plans')}){RESET}{cap_warn}"
     )
 
-def change_status(plan_id: int, new_status: str, executed_price: float | None = None) -> None:
+def change_status(plan_id: int, new_status: str, executed_entry_price: float | None = None) -> None:
     store = JournalStore()
     row = store.get_plan(plan_id)
     if not row:
         print(f"{RED}{tr('Няма план с ID', 'No plan with ID')} {plan_id}{RESET}")
         return
+    if row.status != "PENDING":
+        print(f"{RED}{tr('Промяна на статуса е позволена само за чакащи планове', 'Status can only be changed for pending plans')} ({row.status}){RESET}")
+        return
 
-    exec_entry = float(executed_price) if executed_price is not None else row.executed_entry_price
-    if new_status == "EXECUTED" and exec_entry is None:
-        exec_entry = row.entry_price
+    exec_entry = float(executed_entry_price) if executed_entry_price is not None else None
+    if new_status == "EXECUTED":
+        if exec_entry is None:
+            try:
+                entered_price = input(f"{tr('Средна цена на изпълнение', 'Average execution price')} [{row.entry_price:.2f}]: ").strip()
+            except EOFError:
+                print(f"{YELLOW}{tr('Няма вход от терминала; планът не е променен.', 'No terminal input; plan was not changed.')}{RESET}")
+                return
+            if entered_price:
+                try:
+                    exec_entry = float(entered_price)
+                except ValueError:
+                    print(f"{RED}{tr('Невалидна цена', 'Invalid price')}{RESET}")
+                    return
+            else:
+                exec_entry = row.entry_price
+    else:
+        exec_entry = row.executed_entry_price
 
     store.update_plan(
         TradePlanDTO(
@@ -349,73 +395,8 @@ def change_status(plan_id: int, new_status: str, executed_price: float | None = 
             created_at=row.created_at,
         )
     )
-    extra = f" @ {exec_entry:.2f}" if (new_status == "EXECUTED" and exec_entry is not None) else ""
-    print(f"{GREEN}{tr('План', 'Plan')} #{plan_id} ({row.ticker}) -> {new_status}{extra}{RESET}")
-
-def _print_long_table(rows: list[TradePlanDTO], prices: dict[str, tuple[float, bool | None]]) -> None:
-    print(f"\n{BOLD}=== {tr('ПЛАНИРАНИ LONG / ETF ИНВЕСТИЦИИ (АКТИВНИ: PENDING)', 'PLANNED LONG / ETF INVESTMENTS (ACTIVE: PENDING)')} ==={RESET}")
-    sep = "-" * 116
-    print(sep)
-    hdr = (
-        f"{pad_ansi('ID', 3, '>')} | "
-        f"{pad_ansi(tr('ДАТА', 'DATE'), 10)} | "
-        f"{pad_ansi(tr('ТИКЕР', 'TICKER'), 8)} | "
-        f"{pad_ansi(tr('ДЯЛОВЕ', 'QTY'), 6, '>')} | "
-        f"{pad_ansi(tr('ЦЕЛ ВХОД', 'LIMIT'), 9, '>')} | "
-        f"{pad_ansi(tr('СЕГА', 'NOW'), 8, '>')} | "
-        f"{pad_ansi(tr('ДО ВХОД', 'TO LIMIT'), 9, '>')} | "
-        f"{pad_ansi(tr('ИНВЕСТИЦИЯ', 'AMOUNT'), 11, '>')} | "
-        f"{pad_ansi('R/D', 3)} | "
-        f"{pad_ansi(tr('СТАТУС / КОМЕНТАР', 'STATUS / NOTE'), 30)}"
-    )
-    print(hdr)
-    print(sep)
-
-    total_planned = 0.0
-    for r in rows:
-        t = r.ticker
-        entry = float(r.entry_price)
-        qty = int(r.qty)
-        mode = r.mode
-        amount = qty * entry
-        total_planned += amount
-
-        quote = prices.get(t)
-        if quote is not None:
-            curr_p, is_green_bar = quote
-            price_color = GREEN if is_green_bar is True else (RED if is_green_bar is False else RESET)
-            now_txt = f"{price_color}{curr_p:>8.2f}{RESET}"
-            # При LONG купуваме на отстъпка (когато СЕГА <= ЦЕЛ ВХОД)
-            diff_pct = (entry - curr_p) / curr_p
-            if curr_p <= entry:
-                dist_txt = f"{GREEN}{BOLD}{tr('В ЗОНА!', 'IN ZONE!')}{RESET}"
-                alert_prefix = f"{GREEN}[ГОТОВ]{RESET} "
-            elif abs(diff_pct) <= 0.015:
-                dist_txt = f"{YELLOW}{diff_pct:>+8.2%}{RESET}"
-                alert_prefix = f"{YELLOW}[БЛИЗО]{RESET} "
-            else:
-                dist_txt = f"{diff_pct:>+8.2%}"
-                alert_prefix = ""
-        else:
-            now_txt = f"{'---':>8}"
-            dist_txt = f"{'---':>9}"
-            alert_prefix = ""
-
-        mode_col = CYAN if mode == "R" else YELLOW
-        print(
-            f"{r.id:>3} | "
-            f"{r.plan_date:<10} | "
-            f"{BOLD}{pad_ansi(t, 8)}{RESET} | "
-            f"{qty:>6} | "
-            f"{entry:>9.2f} | "
-            f"{now_txt} | "
-            f"{pad_ansi(dist_txt, 9, '>')} | "
-            f"{amount:>11,.2f} | "
-            f"{mode_col}{pad_ansi(mode, 3)}{RESET} | "
-            f"{alert_prefix}{format_note(r.note)}"
-        )
-    print(sep)
-    print(f"{BOLD}{tr('Общо планиран капитал (LONG)', 'Total planned capital (LONG)')}: {total_planned:,.2f}{RESET}")
+    col = GREEN if new_status == "EXECUTED" else YELLOW
+    print(f"{col}{tr('План', 'Plan')} #{plan_id} ({row.ticker}) -> {new_status}{RESET}")
 
 def show_history(
     days: int | None = None,
@@ -441,38 +422,88 @@ def show_history(
         plan_type=type_filter,
     )
     if not rows:
-        print(f"\n{YELLOW}{tr('Няма архивирани планове за периода.', 'No archived plans for this period.')}{RESET}")
+        print(f"\n{YELLOW}{tr('Няма архивирани планове за', 'No archived plans for')} {period_lbl}.{RESET}")
         return
 
     exec_tickers = [r.ticker for r in rows if r.status == "EXECUTED"]
     prices = fetch_live_prices(exec_tickers) if exec_tickers else {}
 
-    print(f"\n{BOLD}=== {tr('ИСТОРИЯ НА ПЛАНОВЕТЕ', 'PLAN HISTORY')} ({period_lbl}) ==={RESET}")
+    print(f"\n{BOLD}=== {tr('ИСТОРИЯ НА ПЛАНОВЕТЕ', 'PLANS HISTORY')} ({period_lbl}) ==={RESET}")
     sep = "-" * 155
     print(sep)
-    for r in rows:
-        actual_entry = r.executed_entry_price if r.executed_entry_price is not None else r.entry_price
-        quote = prices.get(r.ticker) if r.status == "EXECUTED" else None
-        if quote is not None:
-            curr_p, _ = quote
-            now_txt = f"{curr_p:>8.2f}"
-            if r.plan_type == "SWING" and r.sl_price > 0 and actual_entry > r.sl_price:
-                r_val = (curr_p - actual_entry) / (actual_entry - r.sl_price)
-                res_txt = f"{GREEN if r_val >= 0 else RED}{r_val:>+6.2f}R{RESET}"
-            else:
-                pct_val = (curr_p / actual_entry - 1.0) * 100.0 if actual_entry > 0 else 0.0
-                res_txt = f"{GREEN if pct_val >= 0 else RED}{pct_val:>+6.2f}%{RESET}"
-        else:
-            now_txt = f"{'---':>8}"
-            res_txt = f"{'---':>7}"
+    hdr = (
+        f"{pad_ansi('ID', 3, '>')} | "
+        f"{pad_ansi(tr('ТИП', 'TYPE'), 5)} | "
+        f"{pad_ansi(tr('ДАТА', 'DATE'), 10)} | "
+        f"{pad_ansi(tr('ТИКЕР', 'TICKER'), 8)} | "
+        f"{pad_ansi(tr('ОБЕМ', 'QTY'), 5, '>')} | "
+        f"{pad_ansi(tr('ПЛАН', 'PLAN'), 8, '>')} | "
+        f"{pad_ansi(tr('ВХОД', 'ENTRY'), 8, '>')} | "
+        f"{pad_ansi(tr('СЕГА', 'NOW'), 8, '>')} | "
+        f"{pad_ansi('R / %', 7, '>')} | "
+        f"{pad_ansi('SL', 8, '>')} | "
+        f"{pad_ansi('R/D', 3)} | "
+        f"{pad_ansi(tr('СТАТУС', 'STATUS'), 10)} | "
+        f"{pad_ansi(tr('КОМЕНТАР', 'NOTE'), 26)}"
+    )
+    print(hdr)
+    print(sep)
 
-        entry_txt = f"{actual_entry:>8.2f}" if r.status == "EXECUTED" else f"{'':>8}"
+    exec_cnt = 0
+    exp_cnt = 0
+    for r in rows:
+        st = r.status
+        planned_entry = r.entry_price
+        actual_entry = r.executed_entry_price
+        entry_for_perf = actual_entry if st == "EXECUTED" and actual_entry is not None else planned_entry
+        sl = r.sl_price
+
+        if st == "EXECUTED":
+            exec_cnt += 1
+            st_txt = f"{GREEN}{st}{RESET}"
+            raw_p = prices.get(r.ticker)
+            curr_p = raw_p[0] if isinstance(raw_p, tuple) else raw_p
+            if curr_p is not None:
+                p_col = GREEN if curr_p >= entry_for_perf else RED
+                now_txt = f"{p_col}{curr_p:>8.2f}{RESET}"
+                if r.plan_type == "SWING" and sl > 0 and abs(entry_for_perf - sl) > 0:
+                    r_now = (curr_p - entry_for_perf) / abs(entry_for_perf - sl)
+                    perf_txt = f"{p_col}{r_now:>+6.2f}R{RESET}"
+                else:
+                    pct_now = (curr_p / entry_for_perf - 1.0) if entry_for_perf > 0 else 0.0
+                    perf_txt = f"{p_col}{pct_now:>+6.1%}{RESET}"
+            else:
+                now_txt = f"{'---':>8}"
+                perf_txt = f"{'---':>7}"
+        else:
+            exp_cnt += 1
+            st_txt = f"{YELLOW}{st}{RESET}"
+            now_txt = f"{'---':>8}"
+            perf_txt = f"{'---':>7}"
+
+        sl_txt = f"{sl:>8.2f}" if sl > 0 else f"{'---':>8}"
+        actual_entry_txt = f"{actual_entry:>8.2f}" if actual_entry is not None else f"{'':>8}"
+
         print(
-            f"{r.id:>3} | {r.plan_type:<5} | {r.plan_date:<10} | {BOLD}{pad_ansi(r.ticker, 8)}{RESET} | "
-            f"{r.qty:>5} | {r.entry_price:>8.2f} | {entry_txt} | {now_txt} | {pad_ansi(res_txt, 7, '>')} | "
-            f"{r.sl_price:>8.2f} | {r.mode:<3} | {r.status:<10} | {format_note(r.note)}"
+            f"{r.id:>3} | "
+            f"{pad_ansi(r.plan_type, 5)} | "
+            f"{r.plan_date:<10} | "
+            f"{BOLD}{pad_ansi(r.ticker, 8)}{RESET} | "
+            f"{r.qty:>5} | "
+            f"{planned_entry:>8.2f} | "
+            f"{actual_entry_txt} | "
+            f"{pad_ansi(now_txt, 8, '>')} | "
+            f"{pad_ansi(perf_txt, 7, '>')} | "
+            f"{sl_txt} | "
+            f"{pad_ansi(r.mode, 3)} | "
+            f"{pad_ansi(st_txt, 10)} | "
+            f"{format_note(r.note)}"
         )
     print(sep)
+    total = exec_cnt + exp_cnt
+    hit_rate = (exec_cnt / total * 100.0) if total > 0 else 0.0
+    print(f"{tr('Общо', 'Total')}: {total} | {GREEN}EXECUTED: {exec_cnt} ({hit_rate:.0f}%){RESET} | {YELLOW}EXPIRED: {exp_cnt}{RESET}")
+
 if __name__ == "__main__":
     configure_from_argv(sys.argv)
     parser = argparse.ArgumentParser(description="Swing & Long Trade Plans Manager")

@@ -6,6 +6,7 @@ import pandas as pd
 import re
 import sys 
 from datetime import datetime
+from help_prints import BOLD, CYAN, GREEN, RED, RESET, YELLOW, ANSI_RE, pad_ansi
 from i18n import configure_from_argv, set_language, tr
 from ibkr_flex import fetch_flex_statement_csv, parse_flex_csv, FlexProfile
 from prices import fetch_live_prices_with_bar_directions 
@@ -16,32 +17,14 @@ from journal_store import (
     PositionSnapshotDTO,
     PriceLegDTO,
 )
-
-# === КОНФИГУРАЦИЯ ===
-# DEMO 1Year long : 216509060521778423042438
-# REAL 1Year long : 722050685726041681228552
-FLEX_TOKEN  = "FLEX_TOKEN" #= os.getenv("IBKR_FLEX_TOKEN", "216509060521778423042438")
-QUERY_ID = "QUERY_ID"      #= os.getenv("IBKR_QUERY_ID", "1717880") #1727520(R) | 1717880(D) 
+FLEX_TOKEN  = "FLEX_TOKEN"
+QUERY_ID = "QUERY_ID"
 
 report_data:dict[str, str | None] = {FLEX_TOKEN: "", QUERY_ID: ""}
 
 DB_PATH    = "swing_journal.db"
 SAVE_FLEX_DUMP = os.getenv("IBKR_SAVE_FLEX_DUMP", "False").strip().lower() in {"1", "true", "yes", "on"}
-
-GREEN  = "\033[92m"
-YELLOW = "\033[93m"
-RED    = "\033[91m"
-CYAN   = "\033[96m"
-BOLD   = "\033[1m"
-RESET  = "\033[0m"
-
-ANSI_RE = re.compile(r"\033\[[0-9;]*m")
-
-def pad_ansi(text: str, width: int, align: str = "<") -> str:
-    """Подравнява текст до точна видима ширина, игнорирайки ANSI цветовите кодове."""
-    visible_len = len(ANSI_RE.sub("", text))
-    pad = max(width - visible_len, 0)
-    return f"{text}{' ' * pad}" if align == "<" else f"{' ' * pad}{text}"
+ 
 
 def _stop_dto_to_dict(dto: CampaignStopDTO | None) -> dict | None:
     if dto is None:
@@ -653,7 +636,7 @@ def print_report(
             print(f"{r['campaign_id']:<27} {r['legs_count']:>5} {r['entry_dt']:<19} {r['exit_dt']:<19} {r['hold_days']:>6.1f} {YELLOW}{r['comm']:>6.2f}${RESET} {c}{r['net_pnl']:>+9.2f}${RESET} {c}{r['ret_pct']:>+6.2f}%{RESET} {c}{r_str}{RESET}")
             
         if closed_limit is not None and len(all_cdf ) > closed_limit:
-            print(f"{CYAN}{tr(f'Показани последните {closed_limit} от общо {len(all_cdf)} затворени кампании (--closed all за всички).', f'Showing last {closed_limit} of {len(cdf)} closed campaigns (--closed all for all).')}{RESET}")
+            print(f"{CYAN}{tr(f'Показани последните {closed_limit} от общо {len(all_cdf)} затворени кампании (--closed all за всички).', f'Showing last {closed_limit} of {len(all_cdf)} closed campaigns (--closed all for all).')}{RESET}")
 
     # Таблица с отворени кампании (симетрични ценови колони + ЦЕЛ (% / R) и РИСК %)
     if open_positions:
@@ -672,7 +655,7 @@ def print_report(
             f"{'R-MULT':>7}"
         )
         print(BOLD + header + RESET)
-        print("-" * 121)
+        print("-" * 129)
 
         total_open_risk_by_curr: dict[str, float] = {}
         total_locked_by_curr: dict[str, float] = {}
