@@ -1,0 +1,51 @@
+
+#temp
+fixing.py
+test_*
+flex_query_cfg.json
+allocated_cash.json
+*.db
+*.sqlite3
+data/
+cfg/flex_query_cfg.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# Virtual environment
+.venv/
+venv/
+env/
+
+*.csv
+
+# Environment / secrets
+.env
+
+# Django
+db.sqlite3
+trades.sqlite3
+*.log
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Coverage / testing
+.coverage
+htmlcov/
+.pytest_cache/
+
+# Build
+build/
+dist/
+*.egg-info/
+
+

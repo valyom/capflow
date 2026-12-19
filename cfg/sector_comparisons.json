@@ -1,0 +1,40 @@
+{
+  "comparisons": [
+    {
+      "name_bg": "Балансьори (XLV+XLP) vs Технологии (XLK)",
+      "name_en": "Balancers (XLV+XLP) vs Technology (XLK)",
+      "left": ["XLV", "XLP"],
+      "right": ["XLK"]
+    },
+    {
+      "name_bg": "Комуникации (XLC) vs Технологии (XLK)",
+      "name_en": "Communications (XLC) vs Technology (XLK)",
+      "left": ["XLC"],
+      "right": ["XLK"]
+    },
+    {
+      "name_bg": "Циклични (XLY+XLF+XLI) vs Дефанзивни (XLV+XLP+XLU)",
+      "name_en": "Cyclicals (XLY+XLF+XLI) vs Defensive (XLV+XLP+XLU)",
+      "left": ["XLY", "XLF", "XLI"],
+      "right": ["XLV", "XLP", "XLU"]
+    },
+    {
+      "name_bg": "Потребителски барометър: Лукс (XLY) vs Основни (XLP)",
+      "name_en": "Consumer Barometer: Discretionary (XLY) vs Staples (XLP)",
+      "left": ["XLY"],
+      "right": ["XLP"]
+    },
+    {
+      "name_bg": "Лихвен барометър: Финанси (XLF) vs Имоти (XLRE)",
+      "name_en": "Rate Barometer: Financials (XLF) vs Real Estate (XLRE)",
+      "left": ["XLF"],
+      "right": ["XLRE"]
+    },
+    {
+      "name_bg": "Дуел балансьори: Здраве (XLV) vs Основни стоки (XLP)",
+      "name_en": "Balancer Duel: Healthcare (XLV) vs Staples (XLP)",
+      "left": ["XLV"],
+      "right": ["XLP"]
+    }
+  ]
+}
