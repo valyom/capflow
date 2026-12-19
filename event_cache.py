@@ -10,6 +10,8 @@ from journal_store import CalendarEventDTO, JournalStore
 from prices import fetch_symbol_calendar_dates
 
 
+GAP_EVENT_LABELS = {"earnings date", "ex-dividend date"}
+
 class CalendarCacheBackend(ABC):
     @abstractmethod
     def load(

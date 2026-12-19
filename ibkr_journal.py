@@ -6,7 +6,7 @@ import pandas as pd
 import re
 import sys 
 from datetime import datetime
-from event_cache import get_upcoming_events
+from event_cache import GAP_EVENT_LABELS, get_upcoming_events
 from help_prints import BOLD, CYAN, GREEN, RED, RESET, YELLOW, ANSI_RE, pad_ansi
 from i18n import configure_from_argv, set_language, tr
 from ibkr_flex import fetch_flex_statement_csv, parse_flex_csv, FlexProfile
@@ -600,7 +600,6 @@ def print_report(
     live_prices = {symbol: quote[0] for symbol, quote in live_quotes.items()}
     daily_bar_directions = {symbol: quote[1] for symbol, quote in live_quotes.items()}
 
-    gap_event_labels = {"earnings date", "ex-dividend date"}
     upcoming_raw = (
         get_upcoming_events([p["symbol"] for p in open_positions], within_days=3)
         if open_positions
@@ -610,7 +609,7 @@ def print_report(
     upcoming_gap_symbols = {
         sym
         for sym, items in upcoming_raw.items()
-        if any(ev.label.strip().casefold() in gap_event_labels for ev, _ in items)
+        if any(ev.label.strip().casefold() in GAP_EVENT_LABELS for ev, _ in items)
     }
 
     all_cdf = pd.DataFrame(campaigns) if campaigns else None

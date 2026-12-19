@@ -4,9 +4,10 @@ import argparse
 import datetime
 import sys
 
+from event_cache import GAP_EVENT_LABELS, get_upcoming_events
 from help_prints import GREEN, YELLOW, CYAN, RED, BOLD, RESET, pad_ansi
 from i18n import configure_from_argv, tr
-from prices import fetch_live_prices_with_bar_directions as fetch_live_prices, fetch_upcoming_earnings
+from prices import fetch_live_prices_with_bar_directions as fetch_live_prices
 from journal_store import JournalStore, TradePlanDTO
 
 DB_FILE = "swing_journal.db"
@@ -23,6 +24,7 @@ _NOTE_KEYWORDS = (
     (re.compile(r"\b(ВНИМАНИЕ|РИСК|PEAD)\b", re.IGNORECASE), YELLOW),
     (re.compile(r"\b(ОТКАЗ|СТОП|INVALID)\b", re.IGNORECASE), RED),
 )
+
 
 def format_note(note: str | None) -> str:
     if not note:
@@ -161,6 +163,28 @@ def purge_plan(plan_id: int) -> None:
     else:
         print(f"{RED}{tr('Няма план с ID', 'No plan with ID')} {plan_id}{RESET}")
 
+def _build_event_badges(tickers: list[str], within_days: int = 14) -> dict[str, str]:
+    if not tickers:
+        return {}
+    upcoming_raw = get_upcoming_events(tickers, within_days=within_days)
+    badges: dict[str, str] = {}
+    for sym, items in upcoming_raw.items():
+        relevant = [
+            (ev, days)
+            for ev, days in items
+            if ev.label.strip().casefold() in GAP_EVENT_LABELS
+        ]
+        if not relevant:
+            continue
+        ev, days = relevant[0]
+        tag = "EX-DIV" if "dividend" in ev.label.casefold() else "EARNINGS"
+        when_txt = (
+            tr("днес", "today")
+            if days == 0
+            else f"{tr('след', 'in')} {days}{tr('д', 'd')}"
+        )
+        badges[sym] = f"{tag} {ev.event_date} ({when_txt})"
+    return badges
 
 def show_active(mode_filter: str | None = None, type_filter: str | None = None, check_earnings: bool = False) -> None:
     rows = JournalStore().list_plans(status="PENDING", mode=mode_filter, plan_type=type_filter)
@@ -171,15 +195,12 @@ def show_active(mode_filter: str | None = None, type_filter: str | None = None, 
     prices = fetch_live_prices([r.ticker for r in rows])
     swing_rows = [r for r in rows if r.plan_type == "SWING"]
     long_rows = [r for r in rows if r.plan_type == "LONG"]
-    raw_earnings = fetch_upcoming_earnings([r.ticker for r in swing_rows]) if (check_earnings and swing_rows) else {}
-    earnings_map = {
-        t: (
-            f"{ed.isoformat()} ({tr('днес', 'today')})"
-            if days == 0
-            else f"{ed.isoformat()} ({tr('след', 'in')} {days}{tr('д', 'd')})"
-        )
-        for t, (ed, days) in raw_earnings.items()
-    }
+ 
+    earnings_map: dict[str, str] = (
+        _build_event_badges([r.ticker for r in swing_rows], within_days=14)
+        if (check_earnings and swing_rows)
+        else {}
+    )
 
     if swing_rows and type_filter in (None, "SWING"):
         _print_swing_table(swing_rows, prices, earnings_map=earnings_map)
@@ -321,7 +342,7 @@ def _print_swing_table(
             alert_prefix = ""
 
         if earnings_map and t in earnings_map:
-            alert_prefix += f"{RED}[EARNINGS {earnings_map[t]}]{RESET} "
+            alert_prefix += f"{RED}[{earnings_map[t]}]{RESET} "
 
         mode_col = CYAN if mode == "R" else YELLOW
         tp_txt = f"{tp:>8.2f}" if tp > 0 else f"{'---':>8}"
@@ -404,6 +425,7 @@ def show_history(
     all_time: bool = False,
     mode_filter: str | None = None,
     type_filter: str | None = None,
+    check_earnings: bool = False,
 ) -> None:
     since_date: str | None = None
     if all_time:
@@ -427,6 +449,15 @@ def show_history(
 
     exec_tickers = [r.ticker for r in rows if r.status == "EXECUTED"]
     prices = fetch_live_prices(exec_tickers) if exec_tickers else {}
+
+    exec_swing_tickers = [
+        r.ticker for r in rows if r.status == "EXECUTED" and r.plan_type == "SWING"
+    ]
+    event_badges = (
+        _build_event_badges(exec_swing_tickers, within_days=14)
+        if (check_earnings and exec_swing_tickers)
+        else {}
+    )
 
     print(f"\n{BOLD}=== {tr('ИСТОРИЯ НА ПЛАНОВЕТЕ', 'PLANS HISTORY')} ({period_lbl}) ==={RESET}")
     sep = "-" * 155
@@ -481,6 +512,12 @@ def show_history(
             now_txt = f"{'---':>8}"
             perf_txt = f"{'---':>7}"
 
+        ev_prefix = (
+            f"{RED}[{event_badges[r.ticker]}]{RESET} "
+            if (r.status == "EXECUTED" and r.plan_type == "SWING" and r.ticker in event_badges)
+            else ""
+        )            
+
         sl_txt = f"{sl:>8.2f}" if sl > 0 else f"{'---':>8}"
         actual_entry_txt = f"{actual_entry:>8.2f}" if actual_entry is not None else f"{'':>8}"
 
@@ -497,12 +534,33 @@ def show_history(
             f"{sl_txt} | "
             f"{pad_ansi(r.mode, 3)} | "
             f"{pad_ansi(st_txt, 10)} | "
-            f"{format_note(r.note)}"
+            f"{ev_prefix}{format_note(r.note)}"
         )
     print(sep)
     total = exec_cnt + exp_cnt
     hit_rate = (exec_cnt / total * 100.0) if total > 0 else 0.0
     print(f"{tr('Общо', 'Total')}: {total} | {GREEN}EXECUTED: {exec_cnt} ({hit_rate:.0f}%){RESET} | {YELLOW}EXPIRED: {exp_cnt}{RESET}")
+
+def print_plans_legend() -> None:
+    print(f"\n{BOLD}=== {tr('ЛЕГЕНДА И ПАРАМЕТРИ НА PLANS', 'PLANS LEGEND & PARAMETERS')} ==={RESET}")
+    print("-" * 92)
+    print(f"{BOLD}1. {tr('Управление на планове', 'Plan Management')}:{RESET}")
+    print(f"  {GREEN}--add TICKER{RESET}        : {tr('Нов план (изисква --qty, --plan и --sl за SWING)', 'New plan (requires --qty, --plan, and --sl for SWING)')}")
+    print(f"  {CYAN}--edit ID{RESET}           : {tr('Редакция на съществуващ план по ID', 'Edit an existing plan by ID')}")
+    print(f"  {GREEN}--done ID [--entry]{RESET} : {tr('Маркира чакащ план като EXECUTED (--avg е синоним на --entry)', 'Mark pending plan as EXECUTED (--avg aliases --entry)')}")
+    print(f"  {YELLOW}--cancel ID{RESET}         : {tr('Маркира чакащ план като EXPIRED', 'Mark pending plan as EXPIRED')}")
+    print(f"  {RED}--purge ID{RESET}          : {tr('Изтрива план без остатък', 'Permanently delete a plan')}")
+
+    print(f"\n{BOLD}2. {tr('Филтри, събития и история', 'Filters, Events & History')}:{RESET}")
+    print(f"  {CYAN}-t / --type S|L{RESET}     : {tr('Тип на плана: SWING (S) или LONG / ETF (L)', 'Plan type: SWING (S) or LONG / ETF (L)')}")
+    print(f"  {CYAN}-m / --mode R|D{RESET}     : {tr('Режим: R (Real) или D (Demo)', 'Mode: R (Real) or D (Demo)')}")
+    print(f"  {CYAN}--check-earnings{RESET}    : {tr('Проверява Earnings Date и Ex-Dividend Date до 14 дни през дневния кеш', 'Checks Earnings Date and Ex-Dividend Date within 14 days via daily cache')}")
+    print(f"  {CYAN}--history{RESET}           : {tr('Архивирани планове (--days N, --months N или --all-time)', 'Archived plans (--days N, --months N, or --all-time)')}")
+    print(f"  {CYAN}--legend{RESET}            : {tr('Показва тази справка и излиза', 'Displays this reference and exits')}")
+
+    print(f"\n{BOLD}3. {tr('Цветови тагове в --note', 'Inline Color Tags in --note')}:{RESET}")
+    print(f"  • {GREEN}[g]...[/g]{RESET}, {YELLOW}[y]...[/y]{RESET}, {RED}[r]...[/r]{RESET}, {CYAN}[c]...[/c]{RESET}")
+    print("-" * 92)
 
 if __name__ == "__main__":
     configure_from_argv(sys.argv)
@@ -527,7 +585,14 @@ if __name__ == "__main__":
     parser.add_argument("--days", type=int, default=None, help="Брой дни назад за --history (по подразбиране 30)")
     parser.add_argument("--months", type=int, default=None, help="Брой месеци назад за --history")
     parser.add_argument("--all-time", action="store_true", help="Покажи цялата история без ограничение по дата")
+    parser.add_argument("--legend", action="store_true", help=tr("Показва двуезична легенда и излиза", "Show bilingual legend and exit"))
+    
     args = parser.parse_args()
+
+    if args.legend:
+        print_plans_legend()
+        sys.exit(0)
+
     ptype_filter = normalize_type(args.type)
 
     if args.plan is not None and (args.add is None and args.edit is None):
@@ -556,6 +621,6 @@ if __name__ == "__main__":
     elif args.purge is not None:
         purge_plan(args.purge)
     elif args.history:
-        show_history(args.days, args.months, args.all_time, args.mode, ptype_filter)
+        show_history(args.days, args.months, args.all_time, args.mode, ptype_filter, check_earnings=args.check_earnings,)
     else:
         show_active(args.mode, ptype_filter, check_earnings=args.check_earnings)
