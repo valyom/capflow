@@ -128,7 +128,7 @@ def get_upcoming_events(
     date_key = ref_date.isoformat()
     store = backend if backend is not None else JournalCalendarCacheBackend()
 
-    cached = store.load_calendar_cache(date_key, clean_symbols)
+    cached = store.load(date_key, clean_symbols)
     missing = [sym for sym in clean_symbols if sym not in cached]
 
     if missing:
@@ -142,7 +142,7 @@ def get_upcoming_events(
             )
         )
         if fetched:
-            store.save_calendar_cache(date_key, fetched)
+            store.save(date_key, fetched)
             cached.update(fetched)
 
     filtered: dict[str, list[tuple[CalendarEventDTO, int]]] = {}
