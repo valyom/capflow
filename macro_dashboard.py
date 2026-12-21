@@ -1,20 +1,19 @@
+ 
 import sys
 import argparse
 import json
 from pathlib import Path
-import pandas as pd
+from zoneinfo import ZoneInfo 
 from i18n import configure_from_argv, tr
-from help_prints import pad_ansi
-from indicators import add_ma_argument, compute_close_indicators, ma_labels
-from prices import fetch_close_history, fetch_latest_close
-
-
-GREEN  = "\033[92m"
-YELLOW = "\033[93m"
-RED    = "\033[91m"
-CYAN   = "\033[96m"
-BOLD   = "\033[1m"
-RESET  = "\033[0m"
+from help_prints import GREEN, YELLOW, RED, CYAN, BOLD, RESET, pad_ansi
+from datetime import datetime
+from indicators import (
+    add_ma_argument,
+    compute_close_indicators,
+    compute_futures_change,
+    ma_labels,
+)
+from prices import fetch_close_history, fetch_futures_daily_bars, fetch_latest_close
 
 TICKER_WIDTH = 6
 DESCRIPTION_WIDTH = 34
@@ -143,7 +142,7 @@ def load_sector_comparisons(config_path):
             raise ValueError("Each comparison needs name_bg and name_en")
     return comparisons
 
-def compute_sector_scores(s: pd.Series, ind, chg: float, spy_chg: float, spy_ret20: float) -> tuple[int, int]:
+def compute_sector_scores(s, ind, chg: float, spy_chg: float, spy_ret20: float) -> tuple[int, int]:
     """
     Изчислява две независими 10-точкови оценки за сектор:
     1) SWING SCORE (0-10): пресен моментум, бича подредба, RS спрямо SPY и свиване на волатилността.
@@ -168,7 +167,7 @@ def compute_sector_scores(s: pd.Series, ind, chg: float, spy_chg: float, spy_ret
     daily_range = s.diff().abs().dropna()
     # Ако последният бар е от днес (текуща отворена сесия), го изключваме от ATR сметката
     last_bar_date = daily_range.index[-1].date() if not daily_range.empty else None
-    ny_today = pd.Timestamp.now(tz="America/New_York").date()
+    ny_today = datetime.now(ZoneInfo("America/New_York")).date()
     closed_ranges = daily_range.iloc[:-1] if last_bar_date == ny_today else daily_range
 
     if len(closed_ranges) >= 14:
@@ -335,25 +334,24 @@ def run_sectors_section(ma_mode="ema", comparison_config=DEFAULT_SECTOR_COMPARIS
 
 def run_futures_section(ma_mode="ema"):
     symbols = [item[0] for item in FUTURES]
-    daily_raw = fetch_close_history(symbols, period="1y", interval="1d", auto_adjust=False)
+    daily_bars = fetch_futures_daily_bars(symbols, period="1y")
     live_map = fetch_latest_close(symbols, period="5d", interval="15m")
 
     print(f"\n{BOLD}=== {tr('ФЮЧЪРСИ (24/5 ЖИВ ПУЛС ПРЕДИ ОТВАРЯНЕ НА БОРСИТЕ)', 'FUTURES (24/5 LIVE PULSE BEFORE MARKET OPEN)')} ==={RESET}")
-    ma20_label, ma50_label, ma200_label = ma_labels(ma_mode)
     today_label = tr("НОЩ/ДНЕС", "OVERNIGHT/TODAY")
     today_width = max(PERCENT_WIDTH, len(today_label))
     print_market_table_header(tr("ОПИСАНИЕ", "DESCRIPTION"), today_label, ma_mode, today_width)
 
     for symbol, desc in FUTURES:
-        if symbol not in daily_raw or daily_raw[symbol].dropna().empty:
+        df = daily_bars.get(symbol)
+        if df is None or df.empty:
             print(format_market_table_row(symbol, desc, None, ["N/A"] * 4, today_width))
             continue
 
-        d_series = daily_raw[symbol].dropna()
-        prev_close = float(d_series.iloc[-2]) if len(d_series) >= 2 else float(d_series.iloc[-1])
+        d_series = df["Close"]
         live_price = live_map.get(symbol, float(d_series.iloc[-1]))
+        chg, is_roll = compute_futures_change(df, live_price)
 
-        chg = (live_price / prev_close) - 1
         ind = compute_close_indicators(d_series, ma_mode=ma_mode)
         if ind is None:
             print(format_market_table_row(symbol, desc, None, ["N/A"] * 4, today_width))
@@ -364,8 +362,10 @@ def run_futures_section(ma_mode="ema"):
         d200 = (live_price / ind.ma200) - 1
 
         changes = [fmt_pct(value) for value in (chg, d20, d50, d200)]
-        print(format_market_table_row(f"{BOLD}{symbol}{RESET}", desc, live_price, changes, today_width))
-
+        row_text = format_market_table_row(f"{BOLD}{symbol}{RESET}", desc, live_price, changes, today_width)
+        if is_roll:
+            row_text += f" {YELLOW}[ROLL]{RESET}"
+        print(row_text)
 
 def us_smh_price_to_eur():
     live_fx = fetch_latest_close(["SMH", "EURUSD=X"], period="5d", interval="15m")
@@ -416,7 +416,10 @@ def print_macro_legend(ma_mode="ema"):
     print(f"                  • +1..2 {tr('т.', 'pts')}: {tr('Близо до MA50 (+2 т. за 0%..+2.0%; +1 т. за -1.5%..0%)', 'Near MA50 (+2 pts for 0%..+2.0%; +1 pt for -1.5%..0%)')}")
     print(f"                  • +1 {tr('т.', 'pt')}:     {tr('Зелен дневен бар (потвърждение за спиране на спада)', 'Green daily bar (confirmation that pullback is stalling)')}")
     print(f"                  • +1 {tr('т.', 'pt')}:     {tr('RSI(14) в неутрална зона на отстъпка (38–52)', 'RSI(14) in healthy pullback zone (38–52)')}")
-
+    
+    print(f"\n{BOLD}6. {tr('Маркер [ROLL] в таблицата ФЮЧЪРСИ', '[ROLL] marker in FUTURES table')}:{RESET}")
+    print(f"   {YELLOW}[ROLL]{RESET}            : {tr('Засечена смяна на тримесечен контракт (Triple Witching 3/6/9/12 и гап Open vs prev Close >= 0.35%); НОЩ/ДНЕС се смята спрямо Open на новия контракт, а MA20/50/200 още включват стария', 'Quarterly contract roll detected (Triple Witching 3/6/9/12 with Open vs prev Close gap >= 0.35%); OVERNIGHT/TODAY uses the new contract Open while MA20/50/200 still include the prior contract')}")
+    
     print("-" * 82)
 
 if __name__ == "__main__":

@@ -5,9 +5,46 @@ import time
 import pandas as pd
 import yfinance as yf
 import datetime
+ 
 
 from indicators import compute_indicators
 
+
+
+def fetch_futures_daily_bars(
+    symbols: list[str],
+    period: str = "1y",
+) -> dict[str, pd.DataFrame]:
+    """Връща {symbol: DataFrame[['Open', 'Close']]} с auto_adjust=False за непрекъснати фючърси."""
+    clean_syms = list(dict.fromkeys(s.strip() for s in symbols if s and s.strip()))
+    if not clean_syms:
+        return {}
+
+    raw = yf.download(
+        tickers=clean_syms if len(clean_syms) > 1 else clean_syms[0],
+        period=period,
+        interval="1d",
+        auto_adjust=False,
+        progress=False,
+        group_by="ticker",
+        threads=False,
+    )
+    if raw is None or raw.empty:
+        return {}
+
+    result: dict[str, pd.DataFrame] = {}
+    for sym in clean_syms:
+        if isinstance(raw.columns, pd.MultiIndex):
+            if sym not in raw.columns.get_level_values(0):
+                continue
+            sub = raw[sym]
+        else:
+            sub = raw
+        if {"Open", "Close"}.issubset(sub.columns):
+            clean = sub[["Open", "Close"]].dropna(subset=["Open", "Close"])
+            if not clean.empty:
+                result[sym] = clean
+    return result
 
 def _fetch_live_quotes(
     symbols: list[str],

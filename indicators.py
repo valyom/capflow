@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+import datetime
 from typing import Literal
 
 import pandas as pd
@@ -158,6 +159,39 @@ def compute_indicators(df: pd.DataFrame, ma_mode: MAMode = "ema") -> IndicatorSn
         rsi14=rsi14,
         rel_vol20=rel_vol20,
     )
+
+def is_futures_roll_window(d: datetime.date) -> bool:
+    """Връща True от третия петък (Triple Witching) до понеделника след него в 3/6/9/12."""
+    if d.month not in (3, 6, 9, 12):
+        return False
+    first_day = datetime.date(d.year, d.month, 1)
+    first_friday_day = 1 + (4 - first_day.weekday()) % 7
+    third_friday = datetime.date(d.year, d.month, first_friday_day + 14)
+    return third_friday <= d <= third_friday + datetime.timedelta(days=3)
+
+def compute_futures_change(
+    daily_df: pd.DataFrame,
+    live_price: float,
+    roll_gap_pct: float = 0.35,
+) -> tuple[float, bool]:
+    """
+    Връща (change_ratio, is_roll), където change_ratio е десетична промяна (напр. 0.0042 за +0.42%).
+    При роловър прозорец в 3/6/9/12 и скок между prev Close и Open >= roll_gap_pct
+    изчислява промяната спрямо Open на новия контракт вместо спрямо Close на стария.
+    """
+    if len(daily_df) < 2:
+        return 0.0, False
+
+    today_open = float(daily_df["Open"].iloc[-1])
+    prev_close = float(daily_df["Close"].iloc[-2])
+    bar_date = pd.Timestamp(daily_df.index[-1]).date()
+
+    open_gap_pct = abs(today_open / prev_close - 1.0) * 100.0 if prev_close > 0 else 0.0
+    is_roll = is_futures_roll_window(bar_date) and open_gap_pct >= roll_gap_pct
+
+    base_price = today_open if (is_roll and today_open > 0) else prev_close
+    chg_ratio = (live_price / base_price - 1.0) if base_price > 0 else 0.0
+    return chg_ratio, is_roll 
 
 def compute_close_indicators(close: pd.Series, ma_mode: MAMode = "ema") -> IndicatorSnapshot | None:
     """
