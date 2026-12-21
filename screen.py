@@ -81,7 +81,7 @@ def fetch_combined_live_prices(
         return {}
     raw_prices = fetch_live_prices(
         symbols,
-        attempts=(("1d", "1m"), ("1d", "1m"), ("5d", "15m")),
+        attempts=(("1d", "1m"), ("5d", "15m")),
         delay_sec=0.5,
         strict=False,
     )
@@ -154,11 +154,19 @@ def calculate_breakeven_pct(current_price: Decimal, average_price: Decimal) -> D
         return Decimal(0)
     return (average_price - current_price) * 100 / current_price
 
-def fetch_reference_quotes(symbols: list[str]) -> dict[str, tuple[Decimal, Decimal]]:
+def fetch_reference_quotes(
+    symbols: list[str],
+    live_prices_by_symbol: Mapping[str, Decimal] | None = None,
+) -> dict[str, tuple[Decimal, Decimal]]:
     clean_symbols = list(dict.fromkeys(s.strip() for s in symbols if s and s.strip()))
     if not clean_symbols:
         return {}
-    raw = fetch_quotes_with_change(clean_symbols)
+    float_live = (
+        {sym: float(val) for sym, val in live_prices_by_symbol.items()}
+        if live_prices_by_symbol
+        else None
+    )
+    raw = fetch_quotes_with_change(clean_symbols, live_prices=float_live)
     result: dict[str, tuple[Decimal, Decimal]] = {}
     for sym, (last_p, prev_p) in raw.items():
         price = Decimal(str(last_p))
@@ -692,7 +700,15 @@ def main() -> None:
     snapshot = get_portfolio_snapshot(client_name=args.client, account_name=args.account)
     positions = snapshot.positions
     order_symbols = read_allocated_order_symbols()
-    live_prices_by_symbol = fetch_combined_live_prices(positions, extra_symbols=order_symbols)
+    references_by_listing = get_instrument_references()
+    reference_symbols = list(dict.fromkeys(
+        symbol for refs in references_by_listing.values() for symbol in refs
+    ))
+
+    live_prices_by_symbol = fetch_combined_live_prices(
+        positions,
+        extra_symbols=order_symbols + reference_symbols,
+    )
 
     prices_by_isin: dict[str, Decimal] = {}
     for position in positions:
@@ -701,11 +717,10 @@ def main() -> None:
             raise ValueError(f"No latest price available for {position.ticker} ({position.isin})")
         prices_by_isin[position.isin] = live_prices_by_symbol[sym]
 
-    references_by_listing = get_instrument_references()
-    reference_symbols = list(dict.fromkeys(
-        symbol for refs in references_by_listing.values() for symbol in refs
-    ))
-    reference_quotes = fetch_reference_quotes(reference_symbols)
+    reference_quotes = fetch_reference_quotes(
+        reference_symbols,
+        live_prices_by_symbol=live_prices_by_symbol,
+    )
 
     display_screen(
         prices_by_isin,

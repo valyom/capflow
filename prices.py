@@ -182,21 +182,25 @@ def fetch_latest_close(
 
 def fetch_quotes_with_change(
     symbols: list[str],
-    attempts: tuple[tuple[str, str], ...] = (("1d", "1m"), ("1d", "1m"), ("5d", "15m")),
-    delay_sec: float = 0.8,
+    attempts: tuple[tuple[str, str], ...] = (("1d", "1m"), ("5d", "15m")),
+    delay_sec: float = 0.6,
+    live_prices: dict[str, float] | None = None,
 ) -> dict[str, tuple[float, float]]:
-    """
-    Връща {symbol: (live_or_last_price, prev_session_close)}.
-    Ползва каскадния fetch_live_prices за актуалната цена и 5d/1d история
-    за точното предходно затваряне (работи коректно и в сесия, и след сесия, и за 24/7 крипто).
-    """
     unique_syms = list(dict.fromkeys(s.strip() for s in symbols if s and s.strip()))
     if not unique_syms:
         return {}
 
-    live_map = fetch_live_prices(
-        unique_syms, attempts=attempts, delay_sec=delay_sec, strict=False
-    )
+    if live_prices is not None:
+        live_map = {sym: float(live_prices[sym]) for sym in unique_syms if sym in live_prices}
+        missing = [sym for sym in unique_syms if sym not in live_map]
+        if missing:
+            live_map.update(
+                fetch_live_prices(missing, attempts=attempts, delay_sec=delay_sec, strict=False)
+            )
+    else:
+        live_map = fetch_live_prices(
+            unique_syms, attempts=attempts, delay_sec=delay_sec, strict=False
+        )
     if not live_map:
         return {}
 
