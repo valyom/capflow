@@ -265,9 +265,15 @@ def fetch_upcoming_earnings(
 
     return alerts
 
-def fetch_order_indicators(symbols: list[str], ma_mode: str = "sma") -> dict[str, tuple[float, float, float, float, float]]:
+def fetch_order_indicators(
+    symbols: list[str],
+    ma_mode: str = "sma",
+    live_prices: dict[str, float] | None = None,
+) -> dict[str, tuple[float, float, float, float, float]]:
     """
-    Връща {symbol: (price, ma20, dist20, atr14, atr_pct)} с 1 заявка за чакащите ордери.
+    Връща {symbol: (live_or_close_price, ma20, dist20, atr14, atr_pct)}.
+    Дневните MA20 и ATR(14) се смятат от 1y/1d историята, а Now и
+    процентните отстояния (dist20, atr_pct) се смятат спрямо live_prices[symbol].
     """
     clean_syms = list(dict.fromkeys(s.strip() for s in symbols if s and s.strip()))
     if not clean_syms:
@@ -294,11 +300,21 @@ def fetch_order_indicators(symbols: list[str], ma_mode: str = "sma") -> dict[str
         else:
             sub_df = raw.dropna(subset=["Close"])
 
+        if sub_df.empty:
+            continue
+
         ind = compute_indicators(sub_df, ma_mode=ma_mode)
         if ind is None:
             continue
-        price = float(sub_df["Close"].iloc[-1])
-        result[sym] = (price, ind.ma20, ind.dist20, ind.atr14, ind.atr_pct)
+
+        ma20 = float(ind.ma20)
+        atr14 = float(ind.atr14)
+        ext_price = live_prices.get(sym) if live_prices else None
+        curr_price = float(ext_price) if (ext_price is not None and ext_price > 0) else float(sub_df["Close"].iloc[-1])
+
+        dist20 = ((curr_price - ma20) / ma20) if ma20 > 0 else 0.0
+        atr_pct = (atr14 / curr_price) if curr_price > 0 else 0.0
+        result[sym] = (curr_price, ma20, dist20, atr14, atr_pct)
     return result
 
 def fetch_symbol_calendar_dates(symbol: str) -> list[tuple[str, datetime.date]]:

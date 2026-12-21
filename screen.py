@@ -1,13 +1,13 @@
 import argparse
-import json
-import re
+import sys
+import json 
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta, timezone
-from decimal import Decimal, InvalidOperation
+from datetime import  datetime 
+from decimal import Decimal
 from pathlib import Path
 from typing import Callable, Literal, Mapping
 
-from help_prints import pad_ansi
+from help_prints import GREEN, YELLOW, RED, CYAN, BOLD, RESET, pad_ansi
 from i18n import configure_from_argv, tr
 from portfolio_data import YAHOO_EXCHANGE_SUFFIXES, YAHOO_SUFFIXES_TO_EXCHANGE, yahoo_symbol
 from prices import fetch_live_prices, fetch_order_indicators, fetch_quotes_with_change
@@ -17,7 +17,6 @@ from trade_store import (
     PortfolioSnapshot,
     Trade,
     add_instrument_reference,
-    get_instrument_listing_exchanges,
     get_instrument_listings,
     get_instrument_references,
     get_latest_trades_by_ticker,
@@ -28,13 +27,7 @@ from trade_store import (
     list_accounts,
     remove_instrument_reference,
 )
-
-GREEN  = "\033[92m"
-YELLOW = "\033[93m"
-RED    = "\033[91m"
-CYAN   = "\033[96m"
-BOLD   = "\033[1m"
-RESET  = "\033[0m"
+ 
 
 DEFAULT_LATEST_DEPTH = 3
 DEFAULT_LATEST_TICKERS = ("SMH", "EUNL")
@@ -63,8 +56,47 @@ class PendingOrder:
         return self.shares * self.price
 
 
-def get_order_metrics(yf_tickers: list[str]) -> dict[str, PriceAndMetrics]:
-    raw = fetch_order_indicators(list(yf_tickers), ma_mode="sma")
+def read_allocated_order_symbols(
+    config_path: str | Path = DEFAULT_ALLOCATED_CASH_PATH,
+) -> list[str]:
+    path = Path(config_path)
+    if not path.exists():
+        return []
+    config = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(config, dict):
+        return []
+    return [sym.strip() for sym, orders in config.items() if isinstance(orders, list) and sym.strip()]
+
+def fetch_combined_live_prices(
+    positions: tuple[PortfolioPosition, ...],
+    extra_symbols: list[str] | None = None,
+) -> dict[str, Decimal]:
+    symbols = list(
+        dict.fromkeys(
+            [yahoo_symbol(pos) for pos in positions]
+            + [s.strip() for s in (extra_symbols or []) if s and s.strip()]
+        )
+    )
+    if not symbols:
+        return {}
+    raw_prices = fetch_live_prices(
+        symbols,
+        attempts=(("1d", "1m"), ("1d", "1m"), ("5d", "15m")),
+        delay_sec=0.5,
+        strict=False,
+    )
+    return {sym: Decimal(str(val)) for sym, val in raw_prices.items()}
+
+def get_order_metrics(
+    yf_tickers: list[str],
+    live_prices_by_symbol: Mapping[str, Decimal] | None = None,
+) -> dict[str, PriceAndMetrics]:
+    float_live = (
+        {sym: float(val) for sym, val in live_prices_by_symbol.items()}
+        if live_prices_by_symbol
+        else None
+    )
+    raw = fetch_order_indicators(list(yf_tickers), ma_mode="sma", live_prices=float_live)
     return {
         t: PriceAndMetrics(
             price=Decimal(str(vals[0])),
@@ -79,8 +111,7 @@ def get_order_metrics(yf_tickers: list[str]) -> dict[str, PriceAndMetrics]:
 
 def load_allocated_orders(
     config_path: str | Path = DEFAULT_ALLOCATED_CASH_PATH,
-    positions: tuple[PortfolioPosition, ...] = (),
-    listing_exchanges_by_ticker: Mapping[str, set[str]] | None = None,
+    live_prices_by_symbol: Mapping[str, Decimal] | None = None,
 ) -> dict[str, list[tuple[PriceAndMetrics | None, PendingOrder]]]:
     path = Path(config_path)
     if not path.exists():
@@ -93,7 +124,10 @@ def load_allocated_orders(
         t: YAHOO_SUFFIXES_TO_EXCHANGE.get(t.rsplit(".", 1)[1], "") if "." in t else ""
         for t in config.keys()
     }
-    live_data = get_order_metrics(list(config.keys()))
+    live_data = get_order_metrics(
+        list(config.keys()),
+        live_prices_by_symbol=live_prices_by_symbol,
+    )
 
     orders_by_ticker: dict[str, list[tuple[PriceAndMetrics | None, PendingOrder]]] = {}
     for ticker_suffixed, orders in config.items():
@@ -102,7 +136,7 @@ def load_allocated_orders(
         ticker = ticker_suffixed.split(".")[0].upper()
         ticker_key = ticker.casefold()
         orders_by_ticker.setdefault(ticker_key, [])
-        for idx, order in enumerate(orders, start=1):
+        for order in orders:
             shares = Decimal(str(order["shares"]))
             price = Decimal(str(order["price"]))
             curr = str(order.get("currency", "EUR")).upper()
@@ -119,20 +153,6 @@ def calculate_breakeven_pct(current_price: Decimal, average_price: Decimal) -> D
     if current_price >= average_price:
         return Decimal(0)
     return (average_price - current_price) * 100 / current_price
-
-
-def fetch_prices(instruments: tuple[PortfolioPosition, ...]) -> list[Decimal]:
-    if not instruments:
-        return []
-    symbols = [yahoo_symbol(instrument) for instrument in instruments]
-    raw_prices = fetch_live_prices(
-        symbols,
-        attempts=(("1d", "1m"), ("1d", "1m"), ("5d", "15m")),
-        delay_sec=0.5,
-        strict=True,
-    )
-    return [Decimal(str(raw_prices[symbol])) for symbol in symbols]
-
 
 def fetch_reference_quotes(symbols: list[str]) -> dict[str, tuple[Decimal, Decimal]]:
     clean_symbols = list(dict.fromkeys(s.strip() for s in symbols if s and s.strip()))
@@ -156,6 +176,7 @@ def display_screen(
     snapshot: PortfolioSnapshot | None = None,
     reference_quotes: Mapping[str, tuple[Decimal, Decimal]] | None = None,
     references_by_listing: Mapping[tuple[str, str], tuple[str, ...]] | None = None,
+    live_prices_by_symbol: Mapping[str, Decimal] | None = None,
     client_name: str | None = None,
     account_name: str | None = None,
 ) -> None:
@@ -164,7 +185,10 @@ def display_screen(
 
     show_orders = account_name is None or account_name.casefold() in ("t212", "all")
     allocated_orders_by_ticker = (
-        load_allocated_orders(allocated_cash_path, snapshot.positions, get_instrument_listing_exchanges(database_path))
+        load_allocated_orders(
+            allocated_cash_path,
+            live_prices_by_symbol=live_prices_by_symbol,
+        )
         if show_orders
         else {}
     )
@@ -472,6 +496,7 @@ def run_command_loop(
     allocated_cash_path: str | Path = DEFAULT_ALLOCATED_CASH_PATH,
     references_by_listing: dict[tuple[str, str], tuple[str, ...]] | None = None,
     reference_quotes: dict[str, tuple[Decimal, Decimal]] | None = None,
+    live_prices_by_symbol: dict[str, Decimal] | None = None,
     client_name: str | None = None,
     account_name: str | None = None,
 ) -> None:
@@ -479,6 +504,7 @@ def run_command_loop(
         read_input = input
     cur_client = client_name
     cur_account = account_name
+    live_map: dict[str, Decimal] = dict(live_prices_by_symbol or {})
 
     while True:
         try:
@@ -505,19 +531,38 @@ def run_command_loop(
             snap = get_portfolio_snapshot(database_path, client_name=cur_client, account_name=cur_account)
             missing = [p for p in snap.positions if p.isin not in prices_by_isin]
             if missing:
-                for p, pr in zip(missing, fetch_prices(tuple(missing)), strict=True):
-                    prices_by_isin[p.isin] = pr
+                fetched = fetch_combined_live_prices(tuple(missing))
+                live_map.update(fetched)
+                for p in missing:
+                    sym = yahoo_symbol(p)
+                    if sym not in fetched:
+                        write_output(f"No latest price available for {p.ticker} ({p.isin})")
+                        continue
+                    prices_by_isin[p.isin] = fetched[sym]
             display_screen(
-                prices_by_isin, database_path, write_output, allocated_cash_path,
-                snapshot=snap, reference_quotes=reference_quotes, references_by_listing=references_by_listing,
-                client_name=cur_client, account_name=cur_account,
+                prices_by_isin,
+                database_path,
+                write_output,
+                allocated_cash_path,
+                snapshot=snap,
+                reference_quotes=reference_quotes,
+                references_by_listing=references_by_listing,
+                live_prices_by_symbol=live_map,
+                client_name=cur_client,
+                account_name=cur_account,
             )
             continue
         if command in ("all", "алл") and len(parts) == 1:
             display_screen(
-                prices_by_isin, database_path, write_output, allocated_cash_path,
-                reference_quotes=reference_quotes, references_by_listing=references_by_listing,
-                client_name=cur_client, account_name=cur_account,
+                prices_by_isin,
+                database_path,
+                write_output,
+                allocated_cash_path,
+                reference_quotes=reference_quotes,
+                references_by_listing=references_by_listing,
+                live_prices_by_symbol=live_map,
+                client_name=cur_client,
+                account_name=cur_account,
             )
             continue
         if command == "risk":
@@ -558,11 +603,83 @@ def run_command_loop(
             except Exception as err:
                 write_output(f"Import failed: {err}")
             continue
+        if command == "list":
+            if len(parts) == 1:
+                tickers = get_trade_tickers(database_path)
+                write_output("Available tickers: " + (", ".join(tickers) or "none"))
+            elif len(parts) == 2:
+                display_trades(parts[1].upper(), database_path, write_output)
+            else:
+                write_output("Usage: list [TICKER]")
+            continue
+        if command == "latest":
+            depth = DEFAULT_LATEST_DEPTH
+            rest = parts[1:]
+            if rest and rest[0].isdigit():
+                depth = int(rest[0])
+                rest = rest[1:]
+            if depth <= 0:
+                write_output("Depth must be a positive integer.")
+                continue
+            target_tickers = [t.upper() for t in rest] if rest else list(DEFAULT_LATEST_TICKERS)
+            display_latest_trades(target_tickers, depth, database_path, write_output)
+            continue
+        if command == "since":
+            rest = parts[1:]
+            start_dt: datetime | None = None
+            if rest:
+                for fmt in ("%Y-%m-%d", "%d.%m.%Y", "%d.%m.%y"):
+                    try:
+                        start_dt = datetime.strptime(rest[0], fmt)
+                        rest = rest[1:]
+                        break
+                    except ValueError:
+                        pass
+            if start_dt is None:
+                today = datetime.now()
+                monday = today.date().fromordinal(today.date().toordinal() - today.weekday())
+                start_dt = datetime(monday.year, monday.month, monday.day)
+            filter_tickers = tuple(t.upper() for t in rest) if rest else None
+            display_trades_since(start_dt, filter_tickers, database_path, write_output)
+            continue
+        if command == "ref":
+            if len(parts) < 2 or parts[1].casefold() not in ("list", "add", "remove"):
+                write_output("Usage: ref list | ref add LISTING REF_TICKER | ref remove LISTING REF_TICKER")
+                continue
+            sub = parts[1].casefold()
+            if sub == "list":
+                _write_reference_list(database_path, write_output)
+                continue
+            if len(parts) != 4:
+                write_output(f"Usage: ref {sub} LISTING REF_TICKER")
+                continue
+            try:
+                listing = _resolve_listing_selector(parts[2], database_path)
+                ref_sym = _yahoo_symbol_from_reference_selector(parts[3])
+                if sub == "add":
+                    add_instrument_reference(listing.instrument_listing_id, ref_sym, database_path)
+                    write_output(f"Added reference: {listing.ticker}@{listing.exchange} -> {ref_sym}")
+                else:
+                    remove_instrument_reference(listing.instrument_listing_id, ref_sym, database_path)
+                    write_output(f"Removed reference: {listing.ticker}@{listing.exchange} -> {ref_sym}")
+                if references_by_listing is not None:
+                    references_by_listing.clear()
+                    references_by_listing.update(get_instrument_references(database_path))
+                if reference_quotes is not None and references_by_listing:
+                    all_refs = list(dict.fromkeys(s for refs in references_by_listing.values() for s in refs))
+                    reference_quotes.clear()
+                    reference_quotes.update(fetch_reference_quotes(all_refs))
+            except Exception as err:
+                write_output(f"Reference error: {err}")
+            continue
 
+        write_output(f"Unknown command: {parts[0]}. Type 'help' for available commands.")
 
 def main() -> None:
     configure_from_argv(sys.argv)
-    parser = argparse.ArgumentParser(description=tr("Преглед на дългосрочен инвестиционен портфейл", "Long-term investment portfolio screen"))
+    parser = argparse.ArgumentParser(
+        description=tr("Преглед на дългосрочен инвестиционен портфейл", "Long-term investment portfolio screen")
+    )
     parser.add_argument("--client", default=None, help=tr("Филтър по клиент", "Filter by client name"))
     parser.add_argument("--account", default=None, help=tr("Филтър по акаунт/брокер (напр. T212, IBKR_JOINT)", "Filter by account/broker (e.g. T212, IBKR_JOINT)"))
     parser.add_argument("--legend", action="store_true", help=tr("Покажи легенда за командите", "Show command legend"))
@@ -574,22 +691,28 @@ def main() -> None:
 
     snapshot = get_portfolio_snapshot(client_name=args.client, account_name=args.account)
     positions = snapshot.positions
-    prices = fetch_prices(positions)
+    order_symbols = read_allocated_order_symbols()
+    live_prices_by_symbol = fetch_combined_live_prices(positions, extra_symbols=order_symbols)
+
+    prices_by_isin: dict[str, Decimal] = {}
+    for position in positions:
+        sym = yahoo_symbol(position)
+        if sym not in live_prices_by_symbol:
+            raise ValueError(f"No latest price available for {position.ticker} ({position.isin})")
+        prices_by_isin[position.isin] = live_prices_by_symbol[sym]
 
     references_by_listing = get_instrument_references()
     reference_symbols = list(dict.fromkeys(
-        symbol for listing_references in references_by_listing.values() for symbol in listing_references
+        symbol for refs in references_by_listing.values() for symbol in refs
     ))
     reference_quotes = fetch_reference_quotes(reference_symbols)
 
-    prices_by_isin = {
-        position.isin: price for position, price in zip(positions, prices, strict=True)
-    }
     display_screen(
         prices_by_isin,
         snapshot=snapshot,
         reference_quotes=reference_quotes,
         references_by_listing=references_by_listing,
+        live_prices_by_symbol=live_prices_by_symbol,
         client_name=args.client,
         account_name=args.account,
     )
@@ -597,11 +720,11 @@ def main() -> None:
         prices_by_isin,
         references_by_listing=references_by_listing,
         reference_quotes=reference_quotes,
+        live_prices_by_symbol=live_prices_by_symbol,
         client_name=args.client,
         account_name=args.account,
     )
 
 
 if __name__ == "__main__":
-    import sys
     main()
