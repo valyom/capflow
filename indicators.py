@@ -40,6 +40,14 @@ class IndicatorSnapshot:
     rsi14: float
     rel_vol20: float
 
+@dataclass(frozen=True)
+class EqualWeightBreadthDTO:
+    day_diff_pct: float
+    ratio_vs_ma20_pct: float
+    eq_above_ma20: bool
+    ma20_label: str
+
+
 
 def add_ma_argument(parser: argparse.ArgumentParser, default: MAMode = "hybrid") -> None:
     """Добавя унифициран --ma аргумент към ArgumentParser."""
@@ -245,6 +253,49 @@ def compute_close_indicators(close: pd.Series, ma_mode: MAMode = "ema") -> Indic
         atr_ratio=1.0,
         rsi14=rsi14,
         rel_vol20=1.0,
+    )
+
+def compute_equal_weight_breadth(
+    eq_close: pd.Series,
+    cap_close: pd.Series,
+    ma_mode: MAMode = "ema",
+    span: int = 20,
+) -> EqualWeightBreadthDTO | None:
+    """
+    Изчислява ширина на участие между равно претеглен (eq) и cap-weight (cap) ETF.
+    Връща None при недостатъчна подравнена история.
+    """
+    aligned = pd.concat(
+        [eq_close.dropna().rename("eq"), cap_close.dropna().rename("cap")],
+        axis=1,
+    ).dropna()
+    if len(aligned) < span + 1:
+        return None
+
+    eq_prev, eq_last = float(aligned["eq"].iloc[-2]), float(aligned["eq"].iloc[-1])
+    cap_prev, cap_last = float(aligned["cap"].iloc[-2]), float(aligned["cap"].iloc[-1])
+    if eq_prev <= 0 or cap_prev <= 0 or cap_last <= 0:
+        return None
+
+    eq_day = (eq_last / eq_prev - 1.0) * 100.0
+    cap_day = (cap_last / cap_prev - 1.0) * 100.0
+    day_diff_pct = eq_day - cap_day
+
+    ma_kind: Literal["ema", "sma"] = "sma" if ma_mode == "sma" else "ema"
+    ma20_label = "SMA20" if ma_kind == "sma" else "EMA20"
+
+    ratio = aligned["eq"] / aligned["cap"]
+    ratio_ma = float(calc_ma_series(ratio, span, ma_kind).iloc[-1])
+    ratio_vs_ma20_pct = (float(ratio.iloc[-1]) / ratio_ma - 1.0) * 100.0 if ratio_ma > 0 else 0.0
+
+    eq_ma = float(calc_ma_series(aligned["eq"], span, ma_kind).iloc[-1])
+    eq_above_ma20 = eq_last >= eq_ma
+
+    return EqualWeightBreadthDTO(
+        day_diff_pct=day_diff_pct,
+        ratio_vs_ma20_pct=ratio_vs_ma20_pct,
+        eq_above_ma20=eq_above_ma20,
+        ma20_label=ma20_label,
     )
 
 def ma_labels(ma_mode: MAMode = "ema") -> tuple[str, str, str]:
