@@ -2,7 +2,7 @@ import argparse
 import sys
 import json 
 from dataclasses import dataclass
-from datetime import  datetime 
+from datetime import  date, datetime, timedelta 
 from decimal import Decimal
 from pathlib import Path
 from typing import Callable, Literal, Mapping
@@ -54,8 +54,7 @@ class PendingOrder:
     @property
     def allocated(self) -> Decimal:
         return self.shares * self.price
-
-
+ 
 def read_allocated_order_symbols(
     config_path: str | Path = DEFAULT_ALLOCATED_CASH_PATH,
 ) -> list[str]:
@@ -305,16 +304,32 @@ def display_screen(
     for position, market_value, price, average_price, gain, gain_percent, breakeven_percent, reference_symbols in position_rows:
         position_weight = (market_value * 100 / capitalization) if capitalization else Decimal(0)
         reference_ticker_text = ",".join(reference_symbols) or "—"
-        reference_price_text = ",".join(
-            f"{reference_quotes[symbol][0]:.2f} ({reference_quotes[symbol][1]:+.1f}%)"
-            if reference_quotes and symbol in reference_quotes
-            else "N/A"
-            for symbol in reference_symbols
-        ) or "—"
+        pos_sym = yahoo_symbol(position)
+        pos_chg = reference_quotes[pos_sym][1] if (reference_quotes and pos_sym in reference_quotes) else None
+        raw_price = f"{price:8.2f}"
+        if pos_chg is None or pos_chg == 0:
+            price_col = raw_price
+        else:
+            p_col = GREEN if pos_chg > 0 else RED
+            price_col = f"{p_col}{raw_price}{RESET}"
+
+        if reference_symbols:
+            ref_parts = []
+            for symbol in reference_symbols:
+                if reference_quotes and symbol in reference_quotes:
+                    ref_p, ref_chg = reference_quotes[symbol]
+                    r_col = GREEN if ref_chg >= 0 else RED
+                    ref_parts.append(f"{r_col}{ref_p:.2f} ({ref_chg:+.1f}%){RESET}")
+                else:
+                    ref_parts.append("N/A")
+            reference_price_text = ",".join(ref_parts)
+        else:
+            reference_price_text = "—"
+
         g_col = GREEN if gain >= 0 else RED
         write_output(
             f"{position.ticker:10s} {market_value:10.2f} {position_weight:7.2f}% "
-            f"{price:8.2f} {reference_ticker_text:>12s} {reference_price_text:>19s} "
+            f"{pad_ansi(price_col, 8, '>')} {reference_ticker_text:>12s} {pad_ansi(reference_price_text, 19, '>')} "
             f"{average_price:8.2f} {position.shares:12.8f} "
             f"{position.invested:10.2f} {g_col}{gain:10.2f}{RESET} "
             f"{g_col}{gain_percent:6.2f}%{RESET} {breakeven_percent:12.2f}%"
@@ -717,10 +732,12 @@ def main() -> None:
             raise ValueError(f"No latest price available for {position.ticker} ({position.isin})")
         prices_by_isin[position.isin] = live_prices_by_symbol[sym]
 
+    pos_symbols = [yahoo_symbol(pos) for pos in positions]
+    quote_symbols = list(dict.fromkeys(pos_symbols + reference_symbols))
     reference_quotes = fetch_reference_quotes(
-        reference_symbols,
+        quote_symbols,
         live_prices_by_symbol=live_prices_by_symbol,
-    )
+    ) 
 
     display_screen(
         prices_by_isin,
