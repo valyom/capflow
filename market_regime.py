@@ -10,6 +10,7 @@ from portfolio_data import (
 from trade_store import DEFAULT_DATABASE_PATH
 from indicators import add_ma_argument, compute_close_indicators, ma_labels
 from prices import fetch_close_history
+from regime_cache import FileRegimeCacheBackend, today_iso
 
 # ANSI цветове за Linux/WSL терминал
 GREEN  = "\033[92m"
@@ -164,6 +165,7 @@ def check_market_regime(ma_mode="ema"):
     if vix_curr < VIX_SCORE_BONUS_MAX:
         score += SCORE_PTS_VIX
 
+    FileRegimeCacheBackend().save(today_iso(), score)
     rsp_aligned = (rsp_ma20 > rsp_ma50) and (rsp_ma50 > rsp_ma200)
     vix_spiking = vix_chg > VIX_SPIKE_MAX
 

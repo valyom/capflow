@@ -3,16 +3,10 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 
-from help_prints import pad_ansi
+from help_prints import (GREEN, YELLOW, RED, CYAN,BOLD,RESET, pad_ansi)
 from indicators import MAMode, add_ma_argument, compute_equal_weight_breadth
 from prices import fetch_close_history
 
-GREEN  = "\033[92m"
-YELLOW = "\033[93m"
-RED    = "\033[91m"
-CYAN   = "\033[96m"
-BOLD   = "\033[1m"
-RESET  = "\033[0m"
 
 EQUAL_WEIGHT_PAIRS: list[tuple[str, str, str]] = [
     ("RSP", "SPY", "S&P 500: равно претеглен (RSP) vs гиганти (SPY)"),
@@ -24,6 +18,7 @@ EQUAL_WEIGHT_PAIRS: list[tuple[str, str, str]] = [
     ("RSPS", "XLP", "Основни стоки: равно претеглен (RSPS) vs гиганти (XLP -> XDWS)"),
 ]
 
+NEUTRAL_BAND_PCT = 0.20
 
 @dataclass(frozen=True)
 class SectorBreadthRow:
@@ -66,10 +61,10 @@ def fetch_sector_breadth(
         if metrics is None:
             continue
 
-        if metrics.eq_above_ma20 and metrics.ratio_vs_ma20_pct >= 0.0:
+        if metrics.eq_above_ma20 and metrics.ratio_vs_ma20_pct > NEUTRAL_BAND_PCT:
             status = f"широко ({eq})"
             status_color = GREEN
-        elif not metrics.eq_above_ma20 and metrics.ratio_vs_ma20_pct < 0.0:
+        elif not metrics.eq_above_ma20 and metrics.ratio_vs_ma20_pct < -NEUTRAL_BAND_PCT:
             status = f"само гиганти ({cap})"
             status_color = YELLOW
         else:
@@ -91,7 +86,7 @@ def fetch_sector_breadth(
 
 
 def _fmt_diff_pct(val: float) -> str:
-    col = GREEN if val > 0.2 else (RED if val < -0.2 else YELLOW)
+    col = GREEN if val > NEUTRAL_BAND_PCT else (RED if val < -NEUTRAL_BAND_PCT else YELLOW)
     return f"{col}{val:>+6.2f}%{RESET}"
 
 
