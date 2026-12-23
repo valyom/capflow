@@ -15,6 +15,8 @@ BOLD   = "\033[1m"
 RESET  = "\033[0m"
 
 EQUAL_WEIGHT_PAIRS: list[tuple[str, str, str]] = [
+    ("RSP", "SPY", "S&P 500: равно претеглен (RSP) vs гиганти (SPY)"),
+    ("QQQE", "QQQ", "Nasdaq-100: равно претеглен (QQQE) vs гиганти (QQQ)"),
     ("RSPC", "XLC", "Комуникации: равно претеглен (RSPC) vs гиганти (XLC)"),
     ("RSPT", "XLK", "Технологии: равно претеглен (RSPT) vs гиганти (XLK)"),
     ("RSPD", "XLY", "Циклични: равно претеглен (RSPD) vs гиганти (XLY)"),
