@@ -9,7 +9,7 @@ from regime_cache import FileRegimeCacheBackend, RegimeCacheBackend, today_iso
 @dataclass(frozen=True)
 class HB3RConfig:
     min_price: float = 20.0
-    max_price: float = 120.0
+    max_price: float = 700# 120.0
     min_atr_pct: float = 4.0
     max_atr_pct: float = 7.5
     min_rel_vol: float = 1.3
@@ -68,10 +68,15 @@ def _extract_interest_coverage(yf_ticker: yf.Ticker, info: dict) -> float | None
 def get_fundamentals(ticker: str) -> dict:
     """Извлича P/E, EPS, задлъжнялост, лихвено покритие и ръст на приходите."""
     try:
-        tk = yf.Ticker(ticker)
+        tk = yf.Ticker(ticker) 
         info = tk.info or {}
     except Exception:
         return {}
+
+    industry = (info.get("industry") or "").strip()
+    #print (f"{ticker} {industry}")
+    is_reit = "REIT" in industry.upper()
+    p_ffo = _estimate_p_ffo(tk, info) if is_reit else None
 
     price = info.get("currentPrice") or info.get("regularMarketPrice")
     trailing_eps = info.get("trailingEps")
@@ -100,6 +105,12 @@ def get_fundamentals(ticker: str) -> dict:
     interest_cov = _extract_interest_coverage(tk, info)
     rev_growth = info.get("revenueGrowth")
 
+    rev_growth_pct = round(rev_growth * 100.0, 1) if rev_growth is not None else None
+    pe_for_peg = forward_pe if forward_pe is not None else trailing_pe
+    peg = None
+    if pe_for_peg is not None and pe_for_peg > 0 and rev_growth_pct is not None and rev_growth_pct > 0:
+        peg = pe_for_peg / rev_growth_pct
+    
     return {
         "trailing_pe": round(trailing_pe, 2) if trailing_pe is not None else None,
         "forward_pe": round(forward_pe, 2) if forward_pe is not None else None,
@@ -109,6 +120,10 @@ def get_fundamentals(ticker: str) -> dict:
         "cash_to_debt": round(cash_to_debt, 2) if cash_to_debt is not None else None,
         "interest_cov": round(interest_cov, 1) if interest_cov is not None else None,
         "rev_growth_pct": round(rev_growth * 100.0, 1) if rev_growth is not None else None,
+        "p_ffo": round(p_ffo, 2) if p_ffo is not None else None,
+        "industry":industry,
+        "is_reit":is_reit,
+        "peg": round(peg, 2) if peg is not None else None,
     }
 
 
@@ -157,6 +172,50 @@ def slice_history(df: pd.DataFrame, as_of: str | None = None, bars_back: int = 0
         df = df.iloc[:-bars_back]
     return df
 
+def _estimate_p_ffo(yf_ticker: yf.Ticker, info: dict) -> float | None:
+    """Приблизително TTM P/FFO за REIT: Market Cap / сума от 4 тримесечия (Net Income + D&A)."""
+    mcap = info.get("marketCap")
+    if not mcap or mcap <= 0:
+        return None
+
+    ni_labels = ("Net Income From Continuing Operations", "Net Income")
+    da_labels = (
+        "Depreciation And Amortization",
+        "Depreciation Amortization Depletion",
+        "Depreciation",
+    )
+
+    def _sum_first_row(df: pd.DataFrame, labels: tuple[str, ...], cols: pd.Index) -> float | None:
+        for label in labels:
+            if label in df.index:
+                series = pd.to_numeric(df.loc[label, cols], errors="coerce").dropna()
+                if len(series) == len(cols):
+                    return float(series.sum())
+        return None
+
+    try:
+        qcf = yf_ticker.quarterly_cashflow
+        if qcf is not None and not qcf.empty and len(qcf.columns) >= 4:
+            cols = qcf.columns[:4]
+            net_income = _sum_first_row(qcf, ni_labels, cols)
+            da = _sum_first_row(qcf, da_labels, cols)
+            if net_income is not None and da is not None:
+                ffo = net_income + abs(da)
+                if ffo > 0:
+                    return float(mcap) / ffo
+
+        cf = yf_ticker.cashflow
+        if cf is not None and not cf.empty:
+            cols = cf.columns[:1]
+            net_income = _sum_first_row(cf, ni_labels, cols)
+            da = _sum_first_row(cf, da_labels, cols)
+            if net_income is not None and da is not None:
+                ffo = net_income + abs(da)
+                if ffo > 0:
+                    return float(mcap) / ffo
+    except Exception:
+        return None
+    return None
 
 def evaluate_hb3r(
     ticker: str,
@@ -269,8 +328,8 @@ def print_legend() -> None:
     sep = "-" * 116
     print(sep)
     print(
-        f"{'КОЛОНА':<6} | {'ПОКАЗАТЕЛ':<22} | {'СИЛНО / СПОКОЙНО':<22} | "
-        f"{'УМЕРЕНО / ПРОВЕРИ':<22} | {'РИСК / ВНИМАНИЕ'}"
+        f"{'КОЛОНА':<6} | {'ПОКАЗАТЕЛ':<22} | {'СИЛНО / СПОКОЙНО':<26} | "
+        f"{'УМЕРЕНО / ПРОВЕРИ':<26} | {'РИСК / ВНИМАНИЕ'}"
     )
     print(sep)
     rows = [
@@ -280,6 +339,20 @@ def print_legend() -> None:
             "< 20 (или < сектор)",
             "20 – 35 (при растеж)",
             "> 40 или '-' (загуба / срив в EPS)",
+        ),
+        (
+            "P/Ee",
+            "Forward P/E (с 'e')",
+            "< 20e (разумен растеж)",
+            "20e – 35e (бърз софтуер)",
+            "> 45e (скъпи очаквания)",
+        ),
+        (
+            "P/E*",
+            "TTM P/FFO REIT (с 'F')",
+            "< 15F (добра оценка)",
+            "15F–25F (30–48F растеж)",
+            "> 50F (много скъп REIT)",
         ),
         (
             "ND/EB",
@@ -309,15 +382,38 @@ def print_legend() -> None:
             "+5.0% .. +14.9%",
             "< 0.0% (свиващ се бизнес)",
         ),
+        (
+            "PEG",
+            "P/E към ръст приходи",
+            "<= 1.20 (силен растеж)",
+            "1.21 – 2.00 (балансирано)",
+            "> 2.00 (скъпо за темпа)",
+        ),
         ]
     for col, name, good, mid, bad in rows:
-        print(f"{col:<6} | {name:<22} | {good:<22} | {mid:<22} | {bad}")
+        print(f"{col:<6} | {name:<22} | {good:<26} | {mid:<26} | {bad}")
         print(sep)
-        
+
     print(
-    "Забележка: При REIT-ове (напр. WELL, EQIX) и банки EBITDA и C/D се четат по други правила; "
-    "'-' значи липсващи данни в Yahoo."
+        "Забележка: 'F' = ориентировъчно TTM P/FFO при REIT (Market Cap / 4 трим. (Net Income + D&A)); "
+        "'e' = Forward P/E при липсващо TTM P/E или TTM P/E > 100; '-' = липсват данни в Yahoo."
     )
+
+def _short_industry(name: str, width: int = 16) -> str:
+    if not name or name == "-":
+        return "-"
+    replacements = {
+        "REIT - ": "REIT:",
+        "Facilities": "Fac.",
+        "Instruments & Supplies": "Instr.",
+        "Infrastructure": "Infra",
+        "Advertising Agencies": "Ad Agencies",
+        "Biotechnology": "Biotech",
+    }
+    for old, new in replacements.items():
+        name = name.replace(old, new)
+    return name[:width]
+
 
 def print_table(
         results: list[dict],
@@ -332,11 +428,11 @@ def print_table(
         print("Няма кандидати със сигнал ДА (добави --all, за да видиш причините за всички тикери).")
         return
     header = (
-        f"{'ТИКЕР':<6} | {'СИГНАЛ':<6} | {'ЦЕНА':>7} | {'ATR%':>5} | {'ОБЕМ':>5} | "
+        f"{'ТИКЕР':<6} | {'ИНДУСТРИЯ':<16} | {'СИГНАЛ':<6} | {'ЦЕНА':>7} | {'ATR%':>5} | {'ОБЕМ':>5} | "
         f"{'БАР':>4} | {'ВХОД':>7} | {'SL':>7} | {'TP(3R)':>7} | {'БР':>3} | "
-        f"{'P/E':>6} | {'ND/EB':>6} | {'C/D':>5} | {'INT':>5} | {'REV%':>6} | ПРИЧИНА"
+        f"{'P/E':>6} | {'ND/EB':>6} | {'C/D':>5} | {'INT':>5} | {'REV%':>6} | {'PEG':>5} | ПРИЧИНА"
     )
-    sep = "-" * max(len(header) + 14, 152)
+    sep = "-" * max(len(header) + 14 , 152)
     print(sep)
     print(header)
     print(sep)
@@ -345,17 +441,28 @@ def print_table(
         sig = "ДА" if r["signal"] else "НЕ"
         bar_txt = f"{r['close_pos_pct']}%" if r.get("close_pos_pct") is not None else "-"
         qty_txt = str(r["qty"]) if r.get("qty") is not None else "-"
-        pe_txt = _fmt_num(fund.get("trailing_pe"))
+        ind_txt = _short_industry(fund.get("industry") or "-")
         nd_txt = _fmt_num(fund.get("net_debt_ebitda"), "x")
         cd_txt = _fmt_num(fund.get("cash_to_debt"), "x")
         int_txt = _fmt_num(fund.get("interest_cov"), "x", 1)
         rev_txt = _fmt_num(fund.get("rev_growth_pct"), "%", 1, signed=True)
+        peg_txt = _fmt_num(fund.get("peg"))
+        
+        t_pe = fund.get("trailing_pe")
+        f_pe = fund.get("forward_pe")
+        if fund.get("is_reit") and fund.get("p_ffo") is not None:
+            pe_txt = _fmt_num(fund.get("p_ffo"), "F")
+        elif (t_pe is None or t_pe > 100) and f_pe is not None:
+            pe_txt = _fmt_num(f_pe, "e")
+        else:
+            pe_txt = _fmt_num(t_pe)
+
         print(
-            f"{r['ticker']:<6} | {sig:<6} | {_fmt_num(r.get('price')):>7} | "
+            f"{r['ticker']:<6} | {ind_txt:<16} | {sig:<6} | {_fmt_num(r.get('price')):>7} | "
             f"{_fmt_num(r.get('atr_pct'), '%', 1):>5} | {_fmt_num(r.get('rel_vol'), 'x', 2):>5} | "
             f"{bar_txt:>4} | {_fmt_num(r.get('entry')):>7} | {_fmt_num(r.get('sl')):>7} | "
             f"{_fmt_num(r.get('tp')):>7} | {qty_txt:>3} | "
-            f"{pe_txt:>6} | {nd_txt:>6} | {cd_txt:>5} | {int_txt:>5} | {rev_txt:>6} | "
+            f"{pe_txt:>6} | {nd_txt:>6} | {cd_txt:>5} | {int_txt:>5} | {rev_txt:>6} | {peg_txt:>5} | "
             f"{r.get('reason', '')}"
         )
         print(sep)
