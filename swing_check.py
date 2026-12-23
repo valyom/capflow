@@ -193,7 +193,13 @@ def evaluate_swing_candidate(
 
     lookback, box_low, box_high, width_pct, is_tight = detect_consolidation(high, low, atr14, curr_p)
     breakout_pct = (curr_p - box_high) / box_high
-    tl_bo, tl_price, tl_pct = detect_trendline_breakout(high, close, lookback=105)
+    tl_lookback = int(cfg.get("tl_lookback", 105)) if cfg else 105
+    tl_min_bars = int(cfg.get("tl_min_bars", 12)) if cfg else 12
+    min_pole_ret = float(cfg.get("min_pole_ret", 0.0)) if cfg else 0.0
+    tl_bo, tl_price, tl_pct = detect_trendline_breakout(
+        high, close, lookback=tl_lookback, min_bars=tl_min_bars, min_pole_ret=min_pole_ret
+    )
+    
     is_tl_mode = bool(cfg and cfg.get("mode") == "trendline")
     min_tl_body = cfg.get("min_last_body", 0.10) if cfg else 0.10
 
@@ -452,33 +458,49 @@ def print_rejections_table(rejections: list[dict], title: str) -> None:
         print(f"{pad_ansi(item['ticker'], ticker_width)} | {pad_ansi(reason, reason_width)}")
     print(sep)
 
-def detect_trendline_breakout(high: pd.Series, close: pd.Series, lookback: int = 105) -> tuple[bool, float, float]:
+def detect_trendline_breakout(
+    high: pd.Series,
+    close: pd.Series,
+    lookback: int = 105,
+    min_bars: int = 12,
+    min_pole_ret: float = 0.0,
+) -> tuple[bool, float, float]:
     """
     Намира външната низходяща линия на съпротива по върховете в последните `lookback` дни
-    и проверява за пресен пробив над нея.
+    и проверява за пресен пробив над нея (с опционален предходен импулс `min_pole_ret`).
     """
     if len(high) < lookback + 5:
         return False, 0.0, 0.0
 
     window = high.iloc[-(lookback + 1):-1].to_numpy(dtype=float)
     n = len(window)
+    if n <= min_bars + 2:
+        return False, 0.0, 0.0
 
-    # 1. Главният връх в прозореца (поне 12 дни назад)
-    p1_idx = int(np.argmax(window[:-12]))
+    # 1. Главният връх в прозореца (поне min_bars дни назад)
+    p1_idx = int(np.argmax(window[:-min_bars]))
     p1_val = float(window[p1_idx])
 
+    if min_pole_ret > 0.0:
+        pole_end_pos = len(close) - (lookback + 1) + p1_idx
+        pole_start_pos = max(0, pole_end_pos - 20)
+        if pole_end_pos > pole_start_pos:
+            pole_low = float(close.iloc[pole_start_pos:pole_end_pos + 1].min())
+            if pole_low <= 0 or (p1_val / pole_low - 1.0) < min_pole_ret:
+                return False, 0.0, 0.0
+
     # 2. Търсим валидна низходяща линия към по-нисък връх след p1_idx
+    min_step = min(5, max(2, min_bars // 2))
     best_slope = None
     best_intercept = None
-    for j in range(p1_idx + 5, n - 2):
+    for j in range(p1_idx + min_step, n - 1):
         p2_val = float(window[j])
-        if p2_val >= p1_val * 0.98:
+        if p2_val >= p1_val * 0.99:
             continue
         slope = (p2_val - p1_val) / (j - p1_idx)
         intercept = p1_val - slope * p1_idx
         xs = np.arange(p1_idx, n)
         line_vals = slope * xs + intercept
-        # Позволяваме най-много 1 единичен шип леко над линията
         if int(np.sum(window[p1_idx:] > line_vals * 1.02)) <= 1:
             best_slope = slope
             best_intercept = intercept
@@ -613,12 +635,43 @@ def classify_swing_candidate(
     if last_body < cfg.get("min_last_body", -0.35):
         return False, False, tr("Последният бар е твърде слаб или има силно отхвърляне от върха", "Last bar is too weak or shows strong rejection from the high")
 
+    min_price = cfg.get("min_price")
+    max_price = cfg.get("max_price")
+    if min_price is not None and curr_p < float(min_price):
+        return False, False, tr(
+            f"Цена: {curr_p:.2f} $ е под минимума ({float(min_price):.2f} $)",
+            f"Price: {curr_p:.2f} $ is below minimum ({float(min_price):.2f} $)",
+        )
+    if max_price is not None and curr_p > float(max_price):
+        return False, False, tr(
+            f"Цена: {curr_p:.2f} $ е над максимума ({float(max_price):.2f} $)",
+            f"Price: {curr_p:.2f} $ is above maximum ({float(max_price):.2f} $)",
+        )
+
+    min_close_pos = cfg.get("min_close_pos")
+    if min_close_pos is not None:
+        close_pos = (float(close.iloc[-1]) - float(low.iloc[-1])) / bar_range
+        if close_pos < float(min_close_pos):
+            return False, False, tr(
+                f"Затваряне в бара: {close_pos:.0%} (минимум {float(min_close_pos):.0%})",
+                f"Bar close position: {close_pos:.0%} (minimum {float(min_close_pos):.0%})",
+            )
+
     if is_tl_mode:
-        tl_bo, tl_price, _ = detect_trendline_breakout(high, close, lookback=105)
-        if not tl_bo:
-            return False, False, tr("Стратегия трендлиния: няма потвърден пробив на низходящата линия", "Trendline strategy: no confirmed break above the downtrend line")
-        low_5d = float(low.iloc[-6:-1].min())
-        stop_price = max(low_5d - 0.05, curr_p - 1.25 * atr14)
+        tl_lookback = int(cfg.get("tl_lookback", 105))
+        tl_min_bars = int(cfg.get("tl_min_bars", 12))
+        min_pole_ret = float(cfg.get("min_pole_ret", 0.0))
+        tl_bo, tl_price, tl_pct = detect_trendline_breakout(
+            high, close, lookback=tl_lookback, min_bars=tl_min_bars, min_pole_ret=min_pole_ret
+        )
+        max_tl_bo = float(cfg.get("max_breakout_pct", 0.05))
+        if not tl_bo or tl_pct > max_tl_bo:
+            return False, False, tr(
+                "Стратегия трендлиния/флаг: няма пресен пробив над низходящата линия",
+                "Trendline/flag strategy: no fresh break above the downtrend line",
+            )
+        flag_low = float(low.iloc[-(tl_min_bars + 1):-1].min())
+        stop_price = max(flag_low - 0.05, curr_p - 1.25 * atr14)
         stop_dist = curr_p - stop_price
         stop_pct = stop_dist / curr_p
         raw_shares = int(risk_usd / stop_dist) if stop_dist > 0 else 0
@@ -629,7 +682,10 @@ def classify_swing_candidate(
                 f"Risk: stop is too wide ({stop_pct:.1%}; maximum {cfg['max_stop_pct']:.1%})",
             )
         if shares < 1:
-            return False, False, tr("Риск: при зададения риск/лимит не може да се купи поне 1 акция", "Risk: position size is less than 1 share at the configured risk/cap")
+            return False, False, tr(
+                "Риск: при зададения риск/лимит не може да се купи поне 1 акция",
+                "Risk: position size is less than 1 share at the configured risk/cap",
+            )
         return True, False, None
     elif avg_vol20 > 0:
         for i in range(-10, 0):
