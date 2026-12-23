@@ -11,6 +11,7 @@ import yfinance as yf
 from help_prints import GREEN, YELLOW, CYAN, RED, BOLD, RESET, pad_ansi, print_swing_check_legend
 from i18n import configure_from_argv, tr
 from indicators import add_ma_argument, compute_indicators
+from regime_cache import JournalRegimeCacheBackend, today_iso
 
 def detect_consolidation(high: pd.Series, low: pd.Series, atr14: float, curr_p: float):
     best_box = None
@@ -859,6 +860,12 @@ if __name__ == "__main__":
         action="store_true",
         help="При --tickers отпечатва и детайлните планове за кандидатите със СИГНАЛ = ДА",
     )
+    parser.add_argument(
+        "--regime",
+        type=int,
+        default=None,
+        help="Ръчно подаване на пазарния режим 0..5 (иначе чете днешния запис от regime_cache)",
+    )
 
     add_ma_argument(parser)
     args = parser.parse_args()
@@ -872,10 +879,31 @@ if __name__ == "__main__":
     if args.tickers and not args.strategy:
         parser.error(tr("Параметърът --strategy е задължителен при използване на --tickers!", "--strategy is required when using --tickers!"))
 
+    is_live_bar = (args.bars_back == 0 and args.as_of is None) 
+    
     active_cfg = STRATEGIES[args.strategy] if args.strategy else None
+    
+    min_regime = active_cfg.get("min_regime") if active_cfg else None
+    if min_regime is not None and is_live_bar:
+        if args.regime is not None:
+            regime_score = int(args.regime)
+        else:
+            cached_regime = JournalRegimeCacheBackend().load(today_iso())
+            if cached_regime is None:
+                print(
+                    f"{YELLOW}[!] {tr('Липсва актуален днешен запис за пазарния режим в базата — пусни market_regime.py или подай --regime N.', 'Missing today market regime in database — run market_regime.py or pass --regime N.')}{RESET}"
+                )
+                sys.exit(1)
+            regime_score = cached_regime.score
+
+        if regime_score < int(min_regime):
+            print(
+                f"{YELLOW}[!] {tr(f'Пазарният режим е {regime_score}/5, а стратегията {args.strategy} изисква поне {int(min_regime)}/5.', f'Market regime is {regime_score}/5, while strategy {args.strategy} requires at least {int(min_regime)}/5.')}{RESET}"
+            )
+            sys.exit(0)
+
     low_vol_tickers = []
 
-    is_live_bar = (args.bars_back == 0 and args.as_of is None) 
     if args.tickers:
         tickers = list(dict.fromkeys(t.upper() for t in args.tickers))
         data = yf.download(

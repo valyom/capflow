@@ -41,3 +41,6 @@ def print_swing_check_legend() -> None:
     ]
     for badge, desc in items:
         print(f"  {pad_ansi(badge, 24)} : {desc}")
+
+
+    print(f"  {CYAN}--regime N{RESET}         : {tr('Ръчно задава пазарния режим (0..5) при стратегии с min_regime; иначе чете днешния запис от базата', 'Manually overrides market regime (0..5) for strategies with min_regime; otherwise reads today entry from DB')}")
