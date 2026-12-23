@@ -4,6 +4,8 @@ from datetime import date
 import json
 from pathlib import Path
 
+from journal_store import JournalStore
+
 
 @dataclass(frozen=True)
 class RegimeSnapshot:

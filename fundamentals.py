@@ -225,14 +225,14 @@ def print_fundamentals_table(
         (tr("ЦЕНА", "PRICE"), 8, ">"),
         ("P/E", 7, ">"),
         ("PEG", 6, ">"),
-        ("ND/EB", 6, ">"),
-        ("C/D", 5, ">"),
-        ("INT", 6, ">"),
-        ("REV%", 7, ">"),
-        ("GM%", 6, ">"),
-        ("OM%", 6, ">"),
-        ("ROE%", 6, ">"),
-        ("FCFY%", 6, ">"),
+        ("ND/EB", 7, ">"),
+        ("C/D", 7, ">"),
+        ("INT", 7, ">"),
+        ("REV%", 8, ">"),
+        ("GM%", 7, ">"),
+        ("OM%", 7, ">"),
+        ("ROE%", 7, ">"),
+        ("FCFY%", 7, ">"),
         ("SH%", 6, ">"),
         (tr("КЕШ", "CACHE"), 10, ">"),
     ]
@@ -353,24 +353,29 @@ def print_fundamentals_table(
             f"{sh:.1f}%" if sh is not None else "-",
         )
 
+        raw_cells = [
+            f"{BOLD}{sym}{RESET}",
+            _short_industry(snap.industry),
+            price_txt,
+            pe_txt,
+            peg_txt,
+            nd_txt,
+            cd_txt,
+            int_txt,
+            rev_txt,
+            gm_txt,
+            om_txt,
+            roe_txt,
+            fcfy_txt,
+            sh_txt,
+            snap.fetched_date,
+        ]
         cells = [
-        pad_ansi(f"{BOLD}{sym}{RESET}", 6),
-        pad_ansi(_short_industry(snap.industry), 16),
-        pad_ansi(price_txt, 8, ">"),
-        pad_ansi(pe_txt, 7, ">"),
-        pad_ansi(peg_txt, 6, ">"),
-        pad_ansi(nd_txt, 6, ">"),
-        pad_ansi(cd_txt, 5, ">"),
-        pad_ansi(int_txt, 6, ">"),
-        pad_ansi(rev_txt, 7, ">"),
-        pad_ansi(gm_txt, 6, ">"),
-        pad_ansi(om_txt, 6, ">"),
-        pad_ansi(roe_txt, 6, ">"),
-        pad_ansi(fcfy_txt, 6, ">"),
-        pad_ansi(sh_txt, 6, ">"),
-        pad_ansi(snap.fetched_date, 10, ">"),
+            pad_ansi(val, width, align)
+            for val, (_, width, align) in zip(raw_cells, cols)
         ]
         print(" | ".join(cells))
+        
     print(sep)
 
 
