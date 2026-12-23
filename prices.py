@@ -392,3 +392,165 @@ def fetch_symbol_calendar_dates(symbol: str) -> list[tuple[str, datetime.date]]:
 
     events.sort(key=lambda pair: pair[1])
     return events    
+
+
+def _extract_interest_coverage(yf_ticker: yf.Ticker, info: dict) -> float | None:
+    """Смята EBIT / Interest Expense от последния годишен отчет (резерва: EBITDA / Interest)."""
+    try:
+        stmt = yf_ticker.income_stmt
+        if stmt is not None and not stmt.empty:
+            col = stmt.columns[0]
+            interest = None
+            for label in ("Interest Expense", "Interest Expense Non Operating"):
+                if label in stmt.index and pd.notna(stmt.loc[label, col]):
+                    interest = abs(float(stmt.loc[label, col]))
+                    break
+
+            ebit = None
+            for label in ("EBIT", "Operating Income"):
+                if label in stmt.index and pd.notna(stmt.loc[label, col]):
+                    ebit = float(stmt.loc[label, col])
+                    break
+
+            if interest and interest > 0:
+                if ebit is not None:
+                    return ebit / interest
+                ebitda = info.get("ebitda")
+                if ebitda is not None:
+                    return float(ebitda) / interest
+    except Exception:
+        return None
+    return None
+
+
+def _estimate_ffo_per_share_ttm(yf_ticker: yf.Ticker, info: dict) -> float | None:
+    """Приблизително TTM FFO на акция за REIT: (Net Income + D&A) / sharesOutstanding."""
+    shares = info.get("sharesOutstanding")
+    if not shares or float(shares) <= 0:
+        return None
+
+    ni_labels = ("Net Income From Continuing Operations", "Net Income")
+    da_labels = (
+        "Depreciation And Amortization",
+        "Depreciation Amortization Depletion",
+        "Depreciation",
+    )
+
+    def _sum_rows(df: pd.DataFrame, labels: tuple[str, ...], cols: pd.Index) -> float | None:
+        for label in labels:
+            if label in df.index:
+                series = pd.to_numeric(df.loc[label, cols], errors="coerce").dropna()
+                if len(series) == len(cols):
+                    return float(series.sum())
+        return None
+
+    try:
+        qcf = yf_ticker.quarterly_cashflow
+        if qcf is not None and not qcf.empty and len(qcf.columns) >= 4:
+            cols = qcf.columns[:4]
+            net_income = _sum_rows(qcf, ni_labels, cols)
+            da = _sum_rows(qcf, da_labels, cols)
+            if net_income is not None and da is not None:
+                return (net_income + abs(da)) / float(shares)
+
+        cf = yf_ticker.cashflow
+        if cf is not None and not cf.empty:
+            cols = cf.columns[:1]
+            net_income = _sum_rows(cf, ni_labels, cols)
+            da = _sum_rows(cf, da_labels, cols)
+            if net_income is not None and da is not None:
+                return (net_income + abs(da)) / float(shares)
+    except Exception:
+        return None
+    return None
+
+
+def fetch_symbol_fundamentals(
+    symbol: str,
+    ttl_days: int = 30,
+    today: datetime.date | None = None,
+):
+    """
+    Извлича суровите фундаментални данни за един тикер от yfinance
+    и връща FundamentalSnapshotDTO (хвърля изключение при мрежова грешка).
+    """
+    from journal_store import FundamentalSnapshotDTO
+
+    sym = symbol.strip().upper()
+    if not sym:
+        raise ValueError("symbol must be non-empty")
+
+    ref_date = today or datetime.date.today()
+    expires_date = ref_date + datetime.timedelta(days=ttl_days)
+
+    tk = yf.Ticker(sym)
+    info = tk.info or {}
+    if not info:
+        raise RuntimeError(f"Empty info payload for {sym}")
+
+    sector = str(info.get("sector") or "").strip()
+    industry = str(info.get("industry") or "").strip()
+    industry_up = industry.upper()
+    is_reit = "REIT" in industry_up
+    is_financial = (not is_reit) and any(
+        token in industry_up for token in ("BANK", "INSURANCE")
+    )
+
+    def _pct(raw_val) -> float | None:
+        return round(float(raw_val) * 100.0, 2) if raw_val is not None else None
+
+    def _num(raw_val) -> float | None:
+        return float(raw_val) if raw_val is not None else None
+
+    short_pct_raw = info.get("shortPercentOfFloat")
+    short_float_pct = _pct(short_pct_raw) if short_pct_raw is not None else None
+
+    last_earnings_date: str | None = None
+    try:
+        cal = tk.calendar
+        if isinstance(cal, dict) and cal.get("Earnings Date"):
+            ed_raw = cal["Earnings Date"]
+            ed_item = ed_raw[0] if isinstance(ed_raw, (list, tuple)) else ed_raw
+            if ed_item is not None:
+                ed = (
+                    ed_item.date()
+                    if hasattr(ed_item, "date")
+                    else datetime.date.fromisoformat(str(ed_item)[:10])
+                )
+                last_earnings_date = ed.isoformat()
+    except Exception:
+        last_earnings_date = None
+
+    interest_cov = None if is_financial else _extract_interest_coverage(tk, info)
+    ffo_per_share = _estimate_ffo_per_share_ttm(tk, info) if is_reit else None
+
+    return FundamentalSnapshotDTO(
+        symbol=sym,
+        fetched_date=ref_date.isoformat(),
+        expires_date=expires_date.isoformat(),
+        last_earnings_date=last_earnings_date,
+        sector=sector,
+        industry=industry,
+        is_reit=is_reit,
+        is_financial=is_financial,
+        currency=str(info.get("currency") or "USD").upper(),
+        reference_price=_num(info.get("currentPrice") or info.get("regularMarketPrice")),
+        market_cap=_num(info.get("marketCap")),
+        shares_outstanding=_num(info.get("sharesOutstanding")),
+        trailing_eps=_num(info.get("trailingEps")),
+        forward_eps=_num(info.get("forwardEps")),
+        ffo_per_share_ttm=ffo_per_share,
+        total_debt=_num(info.get("totalDebt")),
+        total_cash=_num(info.get("totalCash")),
+        ebitda=_num(info.get("ebitda")),
+        free_cashflow=_num(info.get("freeCashflow")),
+        revenue_ttm=_num(info.get("totalRevenue")),
+        interest_cov=round(interest_cov, 2) if interest_cov is not None else None,
+        rev_growth_pct=_pct(info.get("revenueGrowth")),
+        earnings_growth_pct=_pct(info.get("earningsGrowth")),
+        gross_margin_pct=_pct(info.get("grossMargins")),
+        operating_margin_pct=_pct(info.get("operatingMargins")),
+        roe_pct=_pct(info.get("returnOnEquity")),
+        short_float_pct=short_float_pct,
+        avg_volume_10d=_num(info.get("averageVolume10days")),
+    )

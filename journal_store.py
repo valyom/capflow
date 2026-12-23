@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 DEFAULT_JOURNAL_DB_PATH = Path(__file__).resolve().with_name("swing_journal.db")
-CURRENT_SCHEMA_VERSION = 2
+CURRENT_SCHEMA_VERSION = 3
 
 
 @dataclass(frozen=True)
@@ -91,6 +91,114 @@ class CalendarEventDTO:
     label: str
     event_date: str  # YYYY-MM-DD
 
+@dataclass(frozen=True)
+class FundamentalSnapshotDTO:
+    """Кеширани счетоводни и профилни данни за една компания (1 ред на symbol)."""
+
+    symbol: str
+    fetched_date: str               # YYYY-MM-DD
+    expires_date: str               # YYYY-MM-DD (максимален TTL, напр. +30 дни)
+    last_earnings_date: str | None = None
+
+    sector: str = ""
+    industry: str = ""
+    is_reit: bool = False
+    is_financial: bool = False
+
+    currency: str = "USD"
+    reference_price: float | None = None
+    market_cap: float | None = None
+    shares_outstanding: float | None = None
+    trailing_eps: float | None = None
+    forward_eps: float | None = None
+    ffo_per_share_ttm: float | None = None
+
+    total_debt: float | None = None
+    total_cash: float | None = None
+    ebitda: float | None = None
+    free_cashflow: float | None = None
+    revenue_ttm: float | None = None
+    interest_cov: float | None = None
+
+    rev_growth_pct: float | None = None
+    earnings_growth_pct: float | None = None
+    gross_margin_pct: float | None = None
+    operating_margin_pct: float | None = None
+    roe_pct: float | None = None
+    short_float_pct: float | None = None
+    avg_volume_10d: float | None = None
+
+    def _effective_price(self, price: float | None) -> float | None:
+        candidate = price if (price is not None and price > 0) else self.reference_price
+        return candidate if (candidate is not None and candidate > 0) else None
+
+    def trailing_pe(self, price: float | None = None) -> float | None:
+        p = self._effective_price(price)
+        if p and self.trailing_eps and self.trailing_eps > 0:
+            return p / self.trailing_eps
+        return None
+
+    def forward_pe(self, price: float | None = None) -> float | None:
+        p = self._effective_price(price)
+        if p and self.forward_eps and self.forward_eps > 0:
+            return p / self.forward_eps
+        return None
+
+    def price_to_ffo(self, price: float | None = None) -> float | None:
+        p = self._effective_price(price)
+        if self.is_reit and p and self.ffo_per_share_ttm and self.ffo_per_share_ttm > 0:
+            return p / self.ffo_per_share_ttm
+        return None
+
+    def scaled_market_cap(self, price: float | None = None) -> float | None:
+        p = self._effective_price(price)
+        if p and self.shares_outstanding and self.shares_outstanding > 0:
+            return p * self.shares_outstanding
+        if (
+            p
+            and self.market_cap
+            and self.market_cap > 0
+            and self.reference_price
+            and self.reference_price > 0
+        ):
+            return self.market_cap * (p / self.reference_price)
+        return self.market_cap
+
+    def fcf_yield_pct(self, price: float | None = None) -> float | None:
+        mcap = self.scaled_market_cap(price)
+        if mcap and mcap > 0 and self.free_cashflow is not None:
+            return (self.free_cashflow / mcap) * 100.0
+        return None
+
+    def price_to_sales(self, price: float | None = None) -> float | None:
+        mcap = self.scaled_market_cap(price)
+        if mcap and mcap > 0 and self.revenue_ttm and self.revenue_ttm > 0:
+            return mcap / self.revenue_ttm
+        return None
+
+    @property
+    def net_debt_to_ebitda(self) -> float | None:
+        if self.is_financial or self.total_debt is None or self.total_cash is None:
+            return None
+        if not self.ebitda or self.ebitda <= 0:
+            return None
+        return (self.total_debt - self.total_cash) / self.ebitda
+
+    @property
+    def cash_to_debt(self) -> float | None:
+        if self.is_financial or self.total_cash is None or not self.total_debt or self.total_debt <= 0:
+            return None
+        return self.total_cash / self.total_debt
+
+    def peg(self, price: float | None = None) -> float | None:
+        pe = self.forward_pe(price) or self.trailing_pe(price)
+        growth = self.earnings_growth_pct
+        if growth is None and self.trailing_eps and self.forward_eps and self.trailing_eps > 0:
+            growth = (self.forward_eps / self.trailing_eps - 1.0) * 100.0
+        if pe and pe > 0 and growth and growth > 0:
+            return pe / growth
+        return None
+
 
 def backup_database_file(db_path: Path, target_version: int) -> Path | None:
     if not db_path.exists() or db_path.stat().st_size == 0:
@@ -156,6 +264,51 @@ class JournalStore:
                 )
                 conn.execute(
                     "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (2, ?)",
+                    (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),),
+                )
+
+            if applied_ver < 3:
+                conn.executescript(
+                    """
+                    CREATE TABLE IF NOT EXISTS regime_cache (
+                        id INTEGER PRIMARY KEY CHECK (id = 1),
+                        fetched_date TEXT NOT NULL,
+                        score INTEGER NOT NULL
+                    );
+                    CREATE TABLE IF NOT EXISTS fundamentals_cache (
+                        symbol TEXT PRIMARY KEY,
+                        fetched_date TEXT NOT NULL,
+                        expires_date TEXT NOT NULL,
+                        last_earnings_date TEXT,
+                        sector TEXT NOT NULL DEFAULT '',
+                        industry TEXT NOT NULL DEFAULT '',
+                        is_reit INTEGER NOT NULL DEFAULT 0,
+                        is_financial INTEGER NOT NULL DEFAULT 0,
+                        currency TEXT NOT NULL DEFAULT 'USD',
+                        reference_price REAL,
+                        market_cap REAL,
+                        shares_outstanding REAL,
+                        trailing_eps REAL,
+                        forward_eps REAL,
+                        ffo_per_share_ttm REAL,
+                        total_debt REAL,
+                        total_cash REAL,
+                        ebitda REAL,
+                        free_cashflow REAL,
+                        revenue_ttm REAL,
+                        interest_cov REAL,
+                        rev_growth_pct REAL,
+                        earnings_growth_pct REAL,
+                        gross_margin_pct REAL,
+                        operating_margin_pct REAL,
+                        roe_pct REAL,
+                        short_float_pct REAL,
+                        avg_volume_10d REAL
+                    );
+                    """
+                )
+                conn.execute(
+                    "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (3, ?)",
                     (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),),
                 )
 
@@ -573,3 +726,139 @@ class JournalStore:
                     """,
                     (symbol.strip().upper(), fetched_date, payload),
                 )
+
+    def load_latest_regime(self) -> tuple[str, int] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT fetched_date, score FROM regime_cache WHERE id = 1"
+            ).fetchone()
+        if row is None:
+            return None
+        return str(row["fetched_date"]), int(row["score"])
+
+    def save_latest_regime(self, fetched_date: str, score: int) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO regime_cache (id, fetched_date, score)
+                VALUES (1, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    fetched_date = excluded.fetched_date,
+                    score = excluded.score
+                """,
+                (fetched_date, int(score)),
+            )
+
+    @staticmethod
+    def _row_to_fundamental(r: sqlite3.Row) -> FundamentalSnapshotDTO:
+        return FundamentalSnapshotDTO(
+            symbol=r["symbol"],
+            fetched_date=r["fetched_date"],
+            expires_date=r["expires_date"],
+            last_earnings_date=r["last_earnings_date"],
+            sector=r["sector"] or "",
+            industry=r["industry"] or "",
+            is_reit=bool(r["is_reit"]),
+            is_financial=bool(r["is_financial"]),
+            currency=r["currency"] or "USD",
+            reference_price=r["reference_price"],
+            market_cap=r["market_cap"],
+            shares_outstanding=r["shares_outstanding"],
+            trailing_eps=r["trailing_eps"],
+            forward_eps=r["forward_eps"],
+            ffo_per_share_ttm=r["ffo_per_share_ttm"],
+            total_debt=r["total_debt"],
+            total_cash=r["total_cash"],
+            ebitda=r["ebitda"],
+            free_cashflow=r["free_cashflow"],
+            revenue_ttm=r["revenue_ttm"],
+            interest_cov=r["interest_cov"],
+            rev_growth_pct=r["rev_growth_pct"],
+            earnings_growth_pct=r["earnings_growth_pct"],
+            gross_margin_pct=r["gross_margin_pct"],
+            operating_margin_pct=r["operating_margin_pct"],
+            roe_pct=r["roe_pct"],
+            short_float_pct=r["short_float_pct"],
+            avg_volume_10d=r["avg_volume_10d"],
+        )
+
+    def load_fundamentals(self, symbols: list[str]) -> dict[str, FundamentalSnapshotDTO]:
+        clean = [s.strip().upper() for s in symbols if s and s.strip()]
+        if not clean:
+            return {}
+        placeholders = ", ".join("?" for _ in clean)
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM fundamentals_cache WHERE symbol IN ({placeholders})",
+                clean,
+            ).fetchall()
+        return {r["symbol"]: self._row_to_fundamental(r) for r in rows}
+
+    def save_fundamentals(self, items: list[FundamentalSnapshotDTO]) -> None:
+        if not items:
+            return
+        with self._connect() as conn:
+            conn.executemany(
+                """
+                INSERT OR REPLACE INTO fundamentals_cache (
+                    symbol, fetched_date, expires_date, last_earnings_date,
+                    sector, industry, is_reit, is_financial, currency,
+                    reference_price, market_cap, shares_outstanding,
+                    trailing_eps, forward_eps, ffo_per_share_ttm,
+                    total_debt, total_cash, ebitda, free_cashflow, revenue_ttm,
+                    interest_cov, rev_growth_pct, earnings_growth_pct,
+                    gross_margin_pct, operating_margin_pct, roe_pct,
+                    short_float_pct, avg_volume_10d
+                ) VALUES (
+                    ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?,
+                    ?, ?, ?,
+                    ?, ?, ?,
+                    ?, ?, ?, ?, ?,
+                    ?, ?, ?,
+                    ?, ?, ?,
+                    ?, ?
+                )
+                """,
+                [
+                    (
+                        it.symbol.strip().upper(),
+                        it.fetched_date,
+                        it.expires_date,
+                        it.last_earnings_date,
+                        it.sector,
+                        it.industry,
+                        int(it.is_reit),
+                        int(it.is_financial),
+                        it.currency,
+                        it.reference_price,
+                        it.market_cap,
+                        it.shares_outstanding,
+                        it.trailing_eps,
+                        it.forward_eps,
+                        it.ffo_per_share_ttm,
+                        it.total_debt,
+                        it.total_cash,
+                        it.ebitda,
+                        it.free_cashflow,
+                        it.revenue_ttm,
+                        it.interest_cov,
+                        it.rev_growth_pct,
+                        it.earnings_growth_pct,
+                        it.gross_margin_pct,
+                        it.operating_margin_pct,
+                        it.roe_pct,
+                        it.short_float_pct,
+                        it.avg_volume_10d,
+                    )
+                    for it in items
+                ],
+            )
+
+    def prune_fundamentals_cache(self, cutoff_date: str) -> int:
+        with self._connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM fundamentals_cache WHERE fetched_date < ?",
+                (cutoff_date,),
+            )
+            return cur.rowcount

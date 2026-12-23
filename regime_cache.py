@@ -52,5 +52,21 @@ class FileRegimeCacheBackend(RegimeCacheBackend):
         tmp_path.replace(self._path)
 
 
+class JournalRegimeCacheBackend(RegimeCacheBackend):
+    def __init__(self, store: JournalStore | None = None) -> None:
+        self._store = store if store is not None else JournalStore()
+
+    def load(self, fetched_date: str | None = None) -> RegimeSnapshot | None:
+        latest = self._store.load_latest_regime()
+        if latest is None:
+            return None
+        saved_date, score = latest
+        if fetched_date is not None and saved_date != fetched_date:
+            return None
+        return RegimeSnapshot(fetched_date=saved_date, score=score)
+
+    def save(self, fetched_date: str, score: int) -> None:
+        self._store.save_latest_regime(fetched_date, score)
+        
 def today_iso() -> str:
     return date.today().isoformat()
