@@ -426,6 +426,8 @@ def show_history(
     mode_filter: str | None = None,
     type_filter: str | None = None,
     check_earnings: bool = False,
+    include_expired: bool = False,
+    expired_only: bool = False,
 ) -> None:
     since_date: str | None = None
     if all_time:
@@ -443,6 +445,10 @@ def show_history(
         mode=mode_filter,
         plan_type=type_filter,
     )
+    if expired_only:
+        rows = [r for r in rows if r.status == "EXPIRED"]
+    elif not include_expired:
+        rows = [r for r in rows if r.status != "EXPIRED"]
     if not rows:
         print(f"\n{YELLOW}{tr('Няма архивирани планове за', 'No archived plans for')} {period_lbl}.{RESET}")
         return
@@ -555,7 +561,9 @@ def print_plans_legend() -> None:
     print(f"  {CYAN}-t / --type S|L{RESET}     : {tr('Тип на плана: SWING (S) или LONG / ETF (L)', 'Plan type: SWING (S) or LONG / ETF (L)')}")
     print(f"  {CYAN}-m / --mode R|D{RESET}     : {tr('Режим: R (Real) или D (Demo)', 'Mode: R (Real) or D (Demo)')}")
     print(f"  {CYAN}--check-earnings{RESET}    : {tr('Проверява Earnings Date и Ex-Dividend Date до 14 дни през дневния кеш', 'Checks Earnings Date and Ex-Dividend Date within 14 days via daily cache')}")
-    print(f"  {CYAN}--history{RESET}           : {tr('Архивирани планове (--days N, --months N или --all-time)', 'Archived plans (--days N, --months N, or --all-time)')}")
+    print(f"  {CYAN}--history{RESET}           : {tr('История без EXPIRED планове (--days N, --months N или --all-time)', 'History excluding EXPIRED plans (--days N, --months N, or --all-time)')}")
+    print(f"  {CYAN}--expired{RESET}           : {tr('Показва само EXPIRED планове; с --history показва всички архивирани планове', 'Shows only EXPIRED plans; with --history shows all archived plans')}")
+    print(f"  {tr('Бележка: --history и --expired не се комбинират с операции за промяна на планове (--add, --edit, --done, --cancel, --purge).', 'Note: --history and --expired cannot be combined with plan-changing actions (--add, --edit, --done, --cancel, --purge).')}")
     print(f"  {CYAN}--legend{RESET}            : {tr('Показва тази справка и излиза', 'Displays this reference and exits')}")
 
     print(f"\n{BOLD}3. {tr('Цветови тагове в --note', 'Inline Color Tags in --note')}:{RESET}")
@@ -582,6 +590,7 @@ if __name__ == "__main__":
     parser.add_argument("--purge", type=int, metavar="ID", help="Изтрий план от базата без остатък")
     parser.add_argument("--check-earnings", action="store_true", help="Проверява предстоящи отчети (до 14 дни) за чакащите SWING планове")
     parser.add_argument("--history", action="store_true", help="Покажи архивираните планове")
+    parser.add_argument("--expired", action="store_true", help="Покажи EXPIRED плановете; с --history включи ги към историята")
     parser.add_argument("--days", type=int, default=None, help="Брой дни назад за --history (по подразбиране 30)")
     parser.add_argument("--months", type=int, default=None, help="Брой месеци назад за --history")
     parser.add_argument("--all-time", action="store_true", help="Покажи цялата история без ограничение по дата")
@@ -592,6 +601,14 @@ if __name__ == "__main__":
     if args.legend:
         print_plans_legend()
         sys.exit(0)
+
+    history_mode = args.history or args.expired
+    mutation_requested = any(
+        value is not None
+        for value in (args.add, args.edit, args.done, args.cancel, args.purge)
+    )
+    if history_mode and mutation_requested:
+        parser.error("--history/--expired не може да се комбинира с --add, --edit, --done, --cancel или --purge")
 
     ptype_filter = normalize_type(args.type)
 
@@ -620,7 +637,16 @@ if __name__ == "__main__":
         change_status(args.cancel, "EXPIRED")
     elif args.purge is not None:
         purge_plan(args.purge)
-    elif args.history:
-        show_history(args.days, args.months, args.all_time, args.mode, ptype_filter, check_earnings=args.check_earnings,)
+    elif history_mode:
+        show_history(
+            args.days,
+            args.months,
+            args.all_time,
+            args.mode,
+            ptype_filter,
+            check_earnings=args.check_earnings,
+            include_expired=args.history and args.expired,
+            expired_only=args.expired and not args.history,
+        )
     else:
         show_active(args.mode, ptype_filter, check_earnings=args.check_earnings)
