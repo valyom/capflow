@@ -385,7 +385,7 @@ def print_fundamentals_legend() -> None:
     print(sep)
     print(
         f"{BOLD}{pad_ansi(tr('КОЛОНА', 'COL'), 6)} | "
-        f"{pad_ansi(tr('ПОКАЗАТЕЛ', 'METRIC'), 22)} | "
+        f"{pad_ansi(tr('ПОКАЗАТЕЛ', 'METRIC'), 28)} | "
         f"{pad_ansi(f'{GREEN}{tr("СИЛНО", "STRONG")}{RESET}', 24)} | "
         f"{pad_ansi(f'{YELLOW}{tr("УМЕРЕНО", "MODERATE")}{RESET}', 24)} | "
         f"{RED}{tr('РИСК / ВНИМАНИЕ', 'RISK / CAUTION')}{RESET}"
@@ -408,12 +408,12 @@ def print_fundamentals_legend() -> None:
     ]
     for col, name, good, mid, bad in rows:
         print(
-            f"{pad_ansi(col, 6)} | {pad_ansi(name, 22)} | "
+            f"{pad_ansi(col, 6)} | {pad_ansi(name, 28)} | "
             f"{pad_ansi(f'{GREEN}{good}{RESET}', 24)} | "
             f"{pad_ansi(f'{YELLOW}{mid}{RESET}', 24)} | "
             f"{RED}{bad}{RESET}"
         )
-        print(sep)
+    print(sep)
 
     print(f"{BOLD}{tr('CLI параметри', 'CLI Options')}:{RESET}")
     print(f"  {CYAN}--tickers T1 T2 ...{RESET} : {tr('Списък от тикери за оценка', 'List of tickers to evaluate')}")
