@@ -5,10 +5,21 @@ import json
 from pathlib import Path
 from zoneinfo import ZoneInfo 
 from i18n import configure_from_argv, tr
-from help_prints import GREEN, YELLOW, RED, CYAN, BOLD, RESET, pad_ansi
+from help_prints import (
+    GREEN,
+    YELLOW,
+    RED,
+    CYAN,
+    BOLD,
+    RESET,
+    add_common_arguments,
+    handle_common_arguments,
+    pad_ansi,
+)
 from datetime import datetime
 from indicators import (
     add_ma_argument,
+    calc_ma_series,
     compute_close_indicators,
     compute_futures_change,
     ma_labels,
@@ -183,8 +194,9 @@ def compute_sector_scores(s, ind, chg: float, spy_chg: float, spy_ret20: float) 
         # 2 т. за убедителен бичи тренд (> +1.5% над SMA200), 1 т. ако е на ръба (0% .. +1.5%)
         ucits = 2 if ind.dist200 > 0.015 else 1
         if len(s) >= 220:
-            sma200_prev = float(s.iloc[:-20].rolling(200).mean().iloc[-1])
-            if ind.ma200 > sma200_prev:
+            ma200_kind = "ema" if ind.ma_mode == "ema" else "sma"
+            ma200_series = calc_ma_series(s, 200, ma200_kind)
+            if ind.ma200 > float(ma200_series.iloc[-21]):
                 ucits += 1
 
         # Отстъпка от краткосрочния връх (vs SMA20)
@@ -378,62 +390,16 @@ def us_smh_price_to_eur():
     print("-" * 82)
     print(f"SMH US: {smh_us:.2f} $ | EUR/USD: {eurusd:.4f} -> {tr('Справедлива цена', 'Fair value')} SMH.MI: {fair_smh_mi:.2f} EUR")
 
-def print_macro_legend(ma_mode="ema"):
-    ma20_label, _, _ = ma_labels(ma_mode)
-    print(f"\n{BOLD}=== {tr('ЛЕГЕНДА ЗА ЦВЕТОВЕТЕ И ПРАГОВЕТЕ В MACRO', 'MACRO COLOR & THRESHOLD LEGEND')} ==={RESET}")
-    print("-" * 82)
-    print(f"{BOLD}1. {tr('Процентни колони (ДНЕС, vs MA20/50/200 и Спредове)', 'Percentage columns (TODAY, vs MA20/50/200 and Spreads)')}:{RESET}")
-    print(f"   {GREEN}> +0.50%{RESET}          : {tr('Силен положителен импулс / преднина на лявата група', 'Strong positive momentum / left group advantage')}")
-    print(f"   {YELLOW}-0.50% .. +0.50%{RESET}  : {tr('Неутрална зона / странично движение без ясен импулс', 'Neutral zone / sideways movement without clear momentum')}")
-    print(f"   {RED}< -0.50%{RESET}          : {tr('Ясен спад / преднина на дясната група при сравнения', 'Clear decline / right group advantage in comparisons')}")
-
-    print(f"\n{BOLD}2. {tr('Инверсни индикатори (VIX, US10Y, UUP, WTI)', 'Inverse indicators (VIX, US10Y, UUP, WTI)')}:{RESET}")
-    print(f"   {GREEN}< -0.50%{RESET}          : {tr('Благоприятно за акциите (падащи лихви, VIX, долар или петрол)', 'Favorable for equities (falling yields, VIX, dollar or oil)')}")
-    print(f"   {YELLOW}-0.50% .. +0.50%{RESET}  : {tr('Неутрален натиск върху пазара', 'Neutral market pressure')}")
-    print(f"   {RED}> +0.50%{RESET}          : {tr('Неблагоприятно / затягане (растящи лихви, VIX, долар или петрол)', 'Unfavorable / tightening (rising yields, VIX, dollar or oil)')}")
-           
-    print(f"\n{BOLD}3. {tr(f'Статус в СЕКТОРНИ СРАВНЕНИЯ (базиран на спреда vs {ma20_label})', f'Status in SECTOR COMPARISONS (based on spread vs {ma20_label})')}:{RESET}")
-    print(f"   {GREEN}{tr('води <лява група>', 'leads <left>')}{RESET}   : {tr(f'Спред vs {ma20_label} > +1.00% (отчетливо предимство на лявата група)', f'Spread vs {ma20_label} > +1.00% (clear left group lead)')}")
-    print(f"   {CYAN}{tr('баланс', 'balanced')}{RESET}            : {tr(f'Спред vs {ma20_label} между -1.00% и +1.00% (равновесие)', f'Spread vs {ma20_label} between -1.00% and +1.00% (equilibrium)')}")
-    print(f"   {YELLOW}{tr('води <дясна група>', 'leads <right>')}{RESET}  : {tr(f'Спред vs {ma20_label} < -1.00% (отчетливо предимство на дясната група)', f'Spread vs {ma20_label} < -1.00% (clear right group lead)')}")
-
-    print(f"\n{BOLD}4. {tr('Акценти в СЕКТОРНА РОТАЦИЯ', 'Highlights in SECTOR ROTATION')}:{RESET}")
-    print(f"   {CYAN}XLV / XLP / XLK{RESET}   : {tr('Ключови референтни сектори за портфейла (XDWH / XDWS / SMH)', 'Key reference sectors for the portfolio (XDWH / XDWS / SMH)')}")
-
-    print(f"\n{BOLD}5. {tr('Точкови оценки в СЕКТОРНА РОТАЦИЯ (0–10 т.)', 'Scoring System in SECTOR ROTATION (0–10 pts)')}:{RESET}")
-    print(f"   {BOLD}SWING (0–10){RESET} : {tr('Оценява краткосрочен пробивен моментум:', 'Evaluates short-term breakout momentum:')}")
-    print(f"                  • +2 {tr('т.', 'pts')}: {tr('0% < vs MA20 < +4.5% (свеж тренд, не е прегрял)', '0% < vs MA20 < +4.5% (fresh trend, not overextended)')}")
-    print(f"                  • +2 {tr('т.', 'pts')}: {tr('Цена > MA50 и MA20 > MA50 (бича подредба)', 'Price > MA50 and MA20 > MA50 (bullish alignment)')}")
-    print(f"                  • +2 {tr('т.', 'pts')}: {tr('Цена > MA200 (дългосрочен възходящ тренд)', 'Price > MA200 (long-term uptrend)')}")
-    print(f"                  • +2 {tr('т.', 'pts')}: {tr('Свиване на волатилността (ATR5 / ATR14 < 0.95)', 'Volatility contraction (ATR5 / ATR14 < 0.95)')}")
-    print(f"                  • +1 {tr('т.', 'pt')}:  {tr('20-дневна доходност > SPY (относителна сила)', '20-day return > SPY (relative strength)')}")
-    print(f"                  • +1 {tr('т.', 'pt')}:  {tr('Положителен дневен бар (ДНЕС > 0%)', 'Positive daily bar (TODAY > 0%)')}")
-
-    print(f"   {BOLD}UCITS (0–10){RESET} : {tr('Оценява дългосрочен тренд с отстъпка при подкрепа (0 т., ако е под MA200):', 'Evaluates long-term uptrend pullback entry (0 pts if below MA200):')}")
-    print(f"                  • +1..2 {tr('т.', 'pts')}: {tr('Над MA200 (+1 т. до +1.5%; +2 т. над +1.5%)', 'Above MA200 (+1 pt up to +1.5%; +2 pts above +1.5%)')}")
-    print(f"                  • +1 {tr('т.', 'pt')}:     {tr('Възходящ наклон на MA200 спрямо преди 20 дни', 'Rising MA200 slope vs. 20 days ago')}")
-    print(f"                  • +1..3 {tr('т.', 'pts')}: {tr('Отстъпка под MA20 (+3 т. за -3.5%..-0.5%; +2 т. за -5.5%..-3.5%; +1 т. до +2%)', 'Pullback vs MA20 (+3 pts for -3.5%..-0.5%; +2 pts for -5.5%..-3.5%; +1 pt up to +2%)')}")
-    print(f"                  • +1..2 {tr('т.', 'pts')}: {tr('Близо до MA50 (+2 т. за 0%..+2.0%; +1 т. за -1.5%..0%)', 'Near MA50 (+2 pts for 0%..+2.0%; +1 pt for -1.5%..0%)')}")
-    print(f"                  • +1 {tr('т.', 'pt')}:     {tr('Зелен дневен бар (потвърждение за спиране на спада)', 'Green daily bar (confirmation that pullback is stalling)')}")
-    print(f"                  • +1 {tr('т.', 'pt')}:     {tr('RSI(14) в неутрална зона на отстъпка (38–52)', 'RSI(14) in healthy pullback zone (38–52)')}")
-    
-    print(f"\n{BOLD}6. {tr('Маркер [ROLL] в таблицата ФЮЧЪРСИ', '[ROLL] marker in FUTURES table')}:{RESET}")
-    print(f"   {YELLOW}[ROLL]{RESET}            : {tr('Засечена смяна на тримесечен контракт (Triple Witching 3/6/9/12 и гап Open vs prev Close >= 0.35%); НОЩ/ДНЕС се смята спрямо Open на новия контракт, а MA20/50/200 още включват стария', 'Quarterly contract roll detected (Triple Witching 3/6/9/12 with Open vs prev Close gap >= 0.35%); OVERNIGHT/TODAY uses the new contract Open while MA20/50/200 still include the prior contract')}")
-    
-    print("-" * 82)
-
 if __name__ == "__main__":
     configure_from_argv(sys.argv)
     parser = argparse.ArgumentParser(description="Macro market dashboard")
     add_ma_argument(parser)
     parser.add_argument("--sector-comparisons", type=Path, default=DEFAULT_SECTOR_COMPARISONS,
                         help="JSON file defining sector group comparisons")
-    parser.add_argument("--legend", action="store_true",
-                        help="Покажи легенда за цветовете и праговете в таблиците")
+    add_common_arguments(parser)
     args = parser.parse_args()
-    if args.legend:
-        print_macro_legend(ma_mode=args.ma)
-        sys.exit(0)
+    ma20_label, _, _ = ma_labels(args.ma)
+    handle_common_arguments(args, parser, "macro", context={"ma20_label": ma20_label})
     run_macro_dashboard(ma_mode=args.ma)
     run_sectors_section(ma_mode=args.ma, comparison_config=args.sector_comparisons)
     run_futures_section(ma_mode=args.ma)

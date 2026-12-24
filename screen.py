@@ -7,7 +7,18 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Callable, Literal, Mapping
 
-from help_prints import GREEN, YELLOW, RED, CYAN, BOLD, RESET, pad_ansi
+from help_prints import (
+    GREEN,
+    YELLOW,
+    RED,
+    CYAN,
+    BOLD,
+    RESET,
+    add_common_arguments,
+    handle_common_arguments,
+    pad_ansi,
+    print_json_legend,
+)
 from i18n import configure_from_argv, tr
 from portfolio_data import YAHOO_EXCHANGE_SUFFIXES, YAHOO_SUFFIXES_TO_EXCHANGE, yahoo_symbol
 from prices import fetch_live_prices, fetch_order_indicators, fetch_quotes_with_change
@@ -238,9 +249,7 @@ def display_screen(
     cash_weight = (snapshot.cash * 100 / equity) if equity else Decimal(0)
     free_cash = snapshot.cash - allocated_cash_total
     performance_invested = (
-        profit_loss * 100 / (snapshot.invested - snapshot.cash)
-        if (snapshot.invested - snapshot.cash)
-        else Decimal(0)
+        profit_loss * 100 / total_cost_basis if total_cost_basis else Decimal(0)
     )
 
     scope_lbl = f" [{account_name.upper()}]" if account_name else (f" [{client_name}]" if client_name else " [ALL]")
@@ -486,30 +495,7 @@ def _write_reference_list(
             write_output(f"{listing} -> {symbol}")
 
 def print_screen_legend() -> None:
-    print(f"\n{BOLD}=== {tr('ЛЕГЕНДА И КОМАНДИ В SCREEN', 'SCREEN LEGEND & COMMANDS')} ==={RESET}")
-    print("-" * 92)
-    print(f"{BOLD}1. {tr('CLI параметри при стартиране', 'CLI Startup Options')}:{RESET}")
-    print(f"  {CYAN}--client NAME{RESET}          : {tr('Филтрира портфейла по име на клиент', 'Filters portfolio by client name')}")
-    print(f"  {CYAN}--account NAME|all{RESET}     : {tr('Филтрира по акаунт или брокер (напр. T212, IBKR_JOINT)', 'Filters by account or broker (e.g. T212, IBKR_JOINT)')}")
-    print(f"  {CYAN}--lang bg|en{RESET}           : {tr('Език на интерфейса (български или английски)', 'Interface display language (Bulgarian or English)')}")
-    print(f"  {CYAN}--legend{RESET}               : {tr('Показва тази справка и излиза', 'Displays this reference and exits')}")
-
-    print(f"\n{BOLD}2. {tr('Интерактивни команди в конзолата', 'Interactive Console Commands')}:{RESET}")
-    print(f"  {CYAN}all{RESET}                    : {tr('Презарежда обобщението и таблиците за текущия филтър', 'Reloads summary and tables for current filter')}")
-    print(f"  {CYAN}account [NAME|all]{RESET}     : {tr('Показва наличните акаунти или превключва между тях', 'Lists available accounts or switches between them')}")
-    print(f"  {CYAN}risk [PERIOD]{RESET}          : {tr('Оценка на риска на текущия изглед (по подразбиране 1y)', 'Risk metrics for current view (default: 1y)')}")
-    print(f"  {CYAN}import t212 FILE.csv{RESET}   : {tr('Импортира CSV отчет от Trading 212 директно в базата', 'Imports a Trading 212 CSV report directly into the DB')}")
-    print(f"  {CYAN}import ibkr [PROFILE]{RESET}  : {tr('Тегли Flex отчет от IBKR за дългосрочния акаунт (IBKR_JOINT)', 'Fetches IBKR Flex report for the long-term account (IBKR_JOINT)')}")
-    print(f"  {CYAN}list [TICKER]{RESET}          : {tr('Показва всички сделки за избран тикер', 'Lists all trades for a selected ticker')}")
-    print(f"  {CYAN}latest [N] [TICKERS]{RESET}   : {tr('Последните N сделки (по подразбиране 3)', 'Latest N trades (default 3)')}")
-    print(f"  {CYAN}since [DATE] [TICKERS]{RESET} : {tr('Сделки от дата насам (по подразбиране от понеделник)', 'Trades since date (default: current week Monday)')}")
-    print(f"  {CYAN}ref list|add|remove{RESET}    : {tr('Управление на референтните Yahoo тикери (напр. URTH, SMH)', 'Manage reference Yahoo tickers (e.g. URTH, SMH)')}")
-    print(f"  {CYAN}help / ?{RESET}               : {tr('Показва тази легенда вътре в интерактивния режим', 'Displays this legend inside interactive mode')}")
-    print(f"  {CYAN}q{RESET}                      : {tr('Изход', 'Quit')}")
-
-    print(f"\n{BOLD}3. {tr('Бележка за агрегацията', 'Aggregation Note')}:{RESET}")
-    print(f"  • {tr('Позициите се обединяват по (ISIN, валута), вкл. след FOP трансфер (trade_import.py --transfer).', 'Positions are grouped by (ISIN, currency), including after FOP transfers (trade_import.py --transfer).')}")
-    print("-" * 92)
+    print_json_legend("screen")
 
 def run_command_loop(
     prices_by_isin: dict[str, Decimal],
@@ -703,14 +689,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description=tr("Преглед на дългосрочен инвестиционен портфейл", "Long-term investment portfolio screen")
     )
+    add_common_arguments(parser)
     parser.add_argument("--client", default=None, help=tr("Филтър по клиент", "Filter by client name"))
     parser.add_argument("--account", default=None, help=tr("Филтър по акаунт/брокер (напр. T212, IBKR_JOINT)", "Filter by account/broker (e.g. T212, IBKR_JOINT)"))
-    parser.add_argument("--legend", action="store_true", help=tr("Покажи легенда за командите", "Show command legend"))
     args = parser.parse_args()
-
-    if args.legend:
-        print_screen_legend()
-        return
+    handle_common_arguments(args, parser, "screen")
 
     snapshot = get_portfolio_snapshot(client_name=args.client, account_name=args.account)
     positions = snapshot.positions

@@ -8,7 +8,17 @@ import sys
 from typing import Callable, Sequence
 
 from event_cache import RequestRateLimiter
-from help_prints import BOLD, CYAN, GREEN, RED, RESET, YELLOW, pad_ansi
+from help_prints import (
+    BOLD,
+    CYAN,
+    GREEN,
+    RED,
+    RESET,
+    YELLOW,
+    add_common_arguments,
+    handle_common_arguments,
+    pad_ansi,
+)
 from i18n import configure_from_argv, tr
 from journal_store import FundamentalSnapshotDTO, JournalStore
 from prices import fetch_live_prices, fetch_symbol_fundamentals
@@ -379,51 +389,6 @@ def print_fundamentals_table(
     print(sep)
 
 
-def print_fundamentals_legend() -> None:
-    print(f"\n{BOLD}=== {tr('ЛЕГЕНДА ЗА ФУНДАМЕНТАЛНИТЕ ПОКАЗАТЕЛИ И ПАРАМЕТРИ', 'FUNDAMENTALS LEGEND & CLI OPTIONS')} ==={RESET}")
-    sep = "-" * 112
-    print(sep)
-    print(
-        f"{BOLD}{pad_ansi(tr('КОЛОНА', 'COL'), 6)} | "
-        f"{pad_ansi(tr('ПОКАЗАТЕЛ', 'METRIC'), 28)} | "
-        f"{pad_ansi(f'{GREEN}{tr("СИЛНО", "STRONG")}{RESET}', 24)} | "
-        f"{pad_ansi(f'{YELLOW}{tr("УМЕРЕНО", "MODERATE")}{RESET}', 24)} | "
-        f"{RED}{tr('РИСК / ВНИМАНИЕ', 'RISK / CAUTION')}{RESET}"
-    )
-    print(sep)
-    rows = [
-        ("P/E", tr("Цена / Печалба (TTM)", "Price / Earnings (TTM)"), "< 20", "20 .. 40", "> 40"),
-        ("P/Ee", tr("Forward P/E (суфикс e)", "Forward P/E (suffix e)"), "< 20e", "20e .. 45e", "> 45e"),
-        ("P/E*", tr("REIT P/FFO (суфикс F)", "REIT P/FFO (suffix F)"), "< 15F", "15F .. 50F", "> 50F"),
-        ("PEG", tr("P/E към ръст на EPS", "P/E to EPS growth"), "<= 1.20", "1.21 .. 2.00", "> 2.00"),
-        ("ND/EB", tr("Нетен дълг / EBITDA", "Net Debt / EBITDA"), "< 2.0x", "2.0x .. 4.0x", "> 4.0x"),
-        ("C/D", tr("Кеш / Общ дълг", "Cash / Total Debt"), ">= 0.50x", "0.15x .. 0.49x", "< 0.15x"),
-        ("INT", tr("Лихвено покритие", "Interest Coverage"), ">= 6.0x", "2.5x .. 5.9x", "< 2.5x"),
-        ("REV%", tr("Ръст приходи (YoY)", "Revenue Growth (YoY)"), ">= +15.0%", "0.0% .. +14.9%", "< 0.0%"),
-        ("GM%", tr("Брутен марж", "Gross Margin"), ">= 55.0%", "25.0% .. 54.9%", "< 25.0%"),
-        ("OM%", tr("Оперативен марж", "Operating Margin"), ">= 15.0%", "0.0% .. 14.9%", "< 0.0%"),
-        ("ROE%", tr("Възвръщаемост капитал", "Return on Equity"), ">= 15.0%", "5.0% .. 14.9%", "< 5.0%"),
-        ("FCFY%", tr("Свободен кеш / Паз. кап.", "FCF Yield"), ">= 4.0%", "0.0% .. 3.9%", "< 0.0%"),
-        ("SH%", tr("Шорт интерес (% float)", "Short % of Float"), "< 5.0%", "5.0% .. 15.0%", "> 15.0%"),
-    ]
-    for col, name, good, mid, bad in rows:
-        print(
-            f"{pad_ansi(col, 6)} | {pad_ansi(name, 28)} | "
-            f"{pad_ansi(f'{GREEN}{good}{RESET}', 24)} | "
-            f"{pad_ansi(f'{YELLOW}{mid}{RESET}', 24)} | "
-            f"{RED}{bad}{RESET}"
-        )
-    print(sep)
-
-    print(f"{BOLD}{tr('CLI параметри', 'CLI Options')}:{RESET}")
-    print(f"  {CYAN}--tickers T1 T2 ...{RESET} : {tr('Списък от тикери за оценка', 'List of tickers to evaluate')}")
-    print(f"  {CYAN}--refresh{RESET}           : {tr('Принудително обновяване независимо от кеша и TTL', 'Force refresh bypassing cache and TTL')}")
-    print(f"  {CYAN}--cached-price{RESET}      : {tr('Ползва reference_price от кеша без пакетна заявка за цени', 'Use cached reference_price without fetching live prices')}")
-    print(f"  {CYAN}--cleanup [DAYS]{RESET}    : {tr('Изтрива записи по-стари от DAYS дни (по подразбиране 60)', 'Delete cache entries older than DAYS (default: 60)')}")
-    print(f"  {CYAN}--legend{RESET}            : {tr('Показва тази справка и излиза', 'Displays this reference and exits')}")
-    print(sep)
-
-
 def main() -> None:
     configure_from_argv(sys.argv)
     parser = argparse.ArgumentParser(
@@ -440,13 +405,9 @@ def main() -> None:
         default=None,
         metavar="DAYS",
         )
-    parser.add_argument("--legend", action="store_true")
+    add_common_arguments(parser)
     args = parser.parse_args()
-    
-    if args.legend:
-        print_fundamentals_legend()
-        if not args.tickers and args.cleanup is None:
-            return
+    handle_common_arguments(args, parser, "fundamentals")
     
     if not args.tickers and args.cleanup is None:
         parser.error(tr("Подай --tickers ..., --cleanup или --legend.", "Pass --tickers ..., --cleanup, or --legend."))

@@ -11,14 +11,16 @@ from trade_store import DEFAULT_DATABASE_PATH
 from indicators import add_ma_argument, compute_close_indicators, ma_labels
 from prices import fetch_close_history
 from regime_cache import JournalRegimeCacheBackend, today_iso
+from help_prints import (
+    GREEN,
+    YELLOW,
+    RED,
+    BOLD,
+    RESET,
+    add_common_arguments,
+    handle_common_arguments,
+)
 
-
-# ANSI цветове за Linux/WSL терминал
-GREEN  = "\033[92m"
-YELLOW = "\033[93m"
-RED    = "\033[91m"
-BOLD   = "\033[1m"
-RESET  = "\033[0m"
 
 MA_FAST   = 20
 MA_MEDIUM = 50
@@ -172,16 +174,23 @@ def check_market_regime(ma_mode="ema"):
 
     if rsp_curr < rsp_ma200 or vix_curr >= VIX_PANIC_MIN or score == 0:
         light = f"{RED}{tr('ЧЕРВЕНА СВЕТЛИНА (Защитен режим)', 'RED LIGHT (Defensive mode)')}{RESET}"
-        advice = tr("НЕ отваряй нови дълги суинг позиции! Широкият пазар (RSP) е под натиск.", "Do not open new long swing positions. The broad market (RSP) is under pressure.")
+        advice = tr(
+            "Не отваряй нови дълги суинг позиции. Защитният режим е задействан от поне едно условие: RSP под MA200, VIX поне 27 или оценка 0.",
+            "Do not open new long swing positions. Defensive mode is triggered by at least one condition: RSP below MA200, VIX at least 27, or a score of 0.",
+        )
     elif score >= SCORE_GREEN_MIN and rsp_aligned and not vix_spiking:
         light = f"{GREEN}{tr('ЗЕЛЕНА СВЕТЛИНА (Широк бичи тренд)', 'GREEN LIGHT (Broad bullish trend)')}{RESET}"
         advice = tr("Пълна газ за суинг сделки! Вторият ешалон (RSP + IWM) е в силен възход.", "Favorable conditions for swing trades. The broad market (RSP + IWM) is in a strong uptrend.")
     elif score >= SCORE_GREEN_MIN:
-        reason = (
-            tr("рязка волатилност във VIX", "sharp VIX spike")
-            if vix_spiking
-            else tr("чакаме MA50 > MA200", "waiting for MA50 > MA200")
-        )
+        reasons = []
+        if vix_spiking:
+            reasons.append(tr("дневният скок на VIX е над 12%", "daily VIX jump is above 12%"))
+        if not rsp_aligned:
+            if rsp_ma20 <= rsp_ma50:
+                reasons.append(tr(f"{lbl20} не е над {lbl50}", f"{lbl20} is not above {lbl50}"))
+            if rsp_ma50 <= rsp_ma200:
+                reasons.append(tr(f"{lbl50} не е над {lbl200}", f"{lbl50} is not above {lbl200}"))
+        reason = "; ".join(reasons)
         light = f"{YELLOW}{tr('ЖЪЛТА СВЕТЛИНА (Възстановяване / Внимание', 'YELLOW LIGHT (Recovery / Caution')} — {reason}){RESET}"
         advice = tr("Умерен режим: влизай селективно (до 50% обем) в най-силните пробиви.", "Moderate regime: enter selectively (up to 50% size) in strongest breakouts.")
     else:
@@ -232,5 +241,13 @@ if __name__ == "__main__":
     configure_from_argv(sys.argv)
     parser = argparse.ArgumentParser(description="Market regime and macro risk")
     add_ma_argument(parser)
+    add_common_arguments(parser)
     args = parser.parse_args()
+    lbl20, lbl50, lbl200 = ma_labels(args.ma)
+    handle_common_arguments(
+        args,
+        parser,
+        "market_regime",
+        context={"ma20_label": lbl20, "ma50_label": lbl50, "ma200_label": lbl200},
+    )
     main(ma_mode=args.ma)

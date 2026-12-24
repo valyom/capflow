@@ -7,8 +7,11 @@ import re
 import sys 
 from datetime import datetime
 from event_cache import GAP_EVENT_LABELS, get_upcoming_events
-from help_prints import BOLD, CYAN, GREEN, RED, RESET, YELLOW, ANSI_RE, pad_ansi
-from i18n import configure_from_argv, set_language, tr
+from help_prints import (
+    BOLD, CYAN, GREEN, RED, RESET, YELLOW, ANSI_RE,
+    add_common_arguments, handle_common_arguments, pad_ansi,
+)
+from i18n import configure_from_argv, tr
 from ibkr_flex import fetch_flex_statement_csv, parse_flex_csv, FlexProfile
 from prices import fetch_live_prices_with_bar_directions 
 from journal_store import (
@@ -776,7 +779,7 @@ def print_report(
                 curr_r = curr_pnl / init_r
                 has_gap_event = p["symbol"].upper() in upcoming_gap_symbols
                 if has_gap_event:
-                    r_style = f"{BOLD}{YELLOW}" if curr_r >= 1.3 else YELLOW
+                    r_style = f"{BOLD}{YELLOW}" if curr_r >= 1.3 or curr_r <= 0.8 else YELLOW
                 elif curr_r >= 1.8:
                     r_style = CYAN
                 elif curr_r > 0:
@@ -938,45 +941,10 @@ def handle_mode(row_mode: str | None) -> str:
 
     return normalized_mode
 
-def print_journal_legend() -> None:
-    print(f"\n{BOLD}=== {tr('ЛЕГЕНДА И ПАРАМЕТРИ НА IBKR JOURNAL', 'IBKR JOURNAL LEGEND & PARAMETERS')} ==={RESET}")
-    print("-" * 92)
-
-    print(f"{BOLD}1. {tr('Режими на работа (-m / --mode)', 'Operation Modes (-m / --mode)')}:{RESET}")
-    print(f"  {YELLOW}o{RESET}   : {tr('Офлайн режим (по подразбиране) — чете само локалната SQLite база, без заявки към IBKR', 'Offline mode (default) — reads local SQLite DB only, no IBKR Flex requests')}")
-    print(f"  {CYAN}r{RESET}   : {tr('Онлайн (Real) — тегли нов Flex отчет за реалната сметка и обновява позициите', 'Online (Real) — fetches fresh Flex report for live account and updates positions')}")
-    print(f"  {CYAN}d{RESET}   : {tr('Онлайн (Demo / Paper) — тегли нов Flex отчет за демо сметката', 'Online (Demo / Paper) — fetches fresh Flex report for paper account')}")
-
-    print(f"\n{BOLD}2. {tr('Управление на Stop Loss, Take Profit и Break-Even (SYMBOL или CAMPAIGN_ID)', 'Stop Loss, Take Profit & Break-Even (SYMBOL or CAMPAIGN_ID)')}:{RESET}")
-    print(f"  {GREEN}--sl TARGET SPEC...{RESET} : {tr('Задава/обновява SL (заключва първоначалния 1R риск). Формат: 124.29 или 5@124.29 5@125.78', 'Sets/updates SL (locks initial 1R risk). Format: 124.29 or 5@124.29 5@125.78')}")
-    print(f"  {GREEN}--tp TARGET SPEC...{RESET} : {tr('Задава/обновява целеви нива (TP). Формат: 135.00 или 5@135.00 5@142.00', 'Sets/updates Take Profit (TP) legs. Format: 135.00 or 5@135.00 5@142.00')}")
-    print(f"  {GREEN}--be TARGET{RESET}         : {tr('Мести текущия SL на нетния вход (avg_entry + комисиони от IBKR) = 0R риск (Break-Even)', 'Moves current SL to net entry (avg_entry + IBKR commissions) = 0R risk (Break-Even)')}")
-
-    print(f"\n{BOLD}3. {tr('Период на статистиката, история и език', 'Statistics Period, History & Display')}:{RESET}")
-    print(f"  {CYAN}--from YYYY-MM-DD{RESET}   : {tr('Начална дата за статистиката в хедъра (по подразбиране: 1 януари на текущата година)', 'Start date for header statistics (default: Jan 1 of current year)')}")
-    print(f"  {CYAN}--to YYYY-MM-DD{RESET}     : {tr('Крайна дата за статистиката в хедъра (по подразбиране: днес)', 'End date for header statistics (default: today)')}")
-    print(f"  {CYAN}--all-time{RESET}          : {tr('Показва статистиката в хедъра за цялата история без ограничение по дата', 'Shows header statistics for all time without date filtering')}")
-    print(f"  {CYAN}--closed N|all{RESET}      : {tr('Брой показани затворени кампании в таблицата: 5 (по подразбиране), 0 (скрити) или all', 'Number of closed campaigns shown in table: 5 (default), 0 (hidden), or all')}")
-    print(f"  {CYAN}--lang bg|en{RESET}        : {tr('Език на интерфейса (български или английски)', 'Interface display language (Bulgarian or English)')}")
-    print(f"  {CYAN}--legend{RESET}            : {tr('Показва тази справка с параметрите и колоните', 'Displays this parameter and column reference')}")
-
-    print(f"\n{BOLD}4. {tr('Обяснение на колоните и метриките', 'Columns & Metrics Reference')}:{RESET}")
-    print(f"  {BOLD}CAMPAIGN ID{RESET}         : {tr('Уникален код на сделката (Акаунт_Тикер_Дата_Номер), групиращ всички входове/изходи до 0', 'Unique trade ID (Account_Ticker_Date_Seq) grouping all entries/exits until net 0')}")
-    print(f"  {BOLD}BE (Break-Even){RESET}     : {tr('Затворени кампании в зоната ±0.10R (или ±1.50$), изключени от Win Rate сметката', 'Closed campaigns within ±0.10R (or ±1.50$), excluded from Win Rate calculation')}")
-    print(f"  {BOLD}КОМИС. / COMM{RESET}       : {tr('Платени комисиони на IBKR (затворени: вход+изход; отворени: натрупани до момента)', 'IBKR commissions paid (closed: entry+exit; open: accrued so far)')}")
-    print(f"  {BOLD}1R (РИСК / RISK){RESET}    : {tr('Първоначалният заключен 1R риск; в скоби е текущият отворен риск или БЕЗ РИСК (+R)', 'Initial locked 1R risk; in brackets is current open risk or RISK-FREE (+R)')}")
-    print(f"  {BOLD}R-MULT{RESET}              : {tr('Нетен резултат (след комисиони), измерен в единици първоначален риск (1R):', 'Net P/L (after commissions) measured in multiples of initial risk (1R):')}")
-    print(f"                        • {BOLD}{YELLOW}{tr('ЖЪЛТО (BOLD)', 'YELLOW (BOLD)')}{RESET}: {tr('Earnings / Ex-Dividend до 3 дни и R >= +1.3R или R <= +0.8R (висок гап риск)', 'Earnings / Ex-Dividend within 3 days and R >= +1.3R or R <= +0.8R (high gap risk)')}")
-    print(f"                        • {YELLOW}{tr('ЖЪЛТО', 'YELLOW')}{RESET}       : {tr('Earnings / Ex-Dividend до 3 дни и +0.8R < R < +1.3R (има ценови буфер)', 'Earnings / Ex-Dividend within 3 days and +0.8R < R < +1.3R (price buffer)')}")
-    print(f"                        • {CYAN}{tr('ЦИАН', 'CYAN')}{RESET}        : {tr('Без близко събитие и R >= +1.8R (преценка за SL към +1.0R или прибиране)', 'No near event and R >= +1.8R (consider moving SL to +1.0R or taking profit)')}")
-    print(f"                        • {GREEN}{tr('ЗЕЛЕНО', 'GREEN')}{RESET} / {RED}{tr('ЧЕРВЕНО', 'RED')}{RESET}: {tr('Без близко събитие: R > 0 (зелено) или R <= 0 (червено)', 'No near event: R > 0 (green) or R <= 0 (red)')}")
-    print(f"  {BOLD}ЦЕЛ (% / R){RESET}         : {tr('Разстояние до следващото активно TP стъпало в % и R-множител (ЦЕЛ! при достигане)', 'Distance to next active TP leg in % and R-multiple (HIT! when reached)')}")
-    print("-" * 92)
-
 if __name__ == "__main__":
     configure_from_argv(sys.argv)
     parser = argparse.ArgumentParser(description=tr("IBKR суинг търговски журнал", "IBKR swing trading journal"))
-    parser.add_argument("--lang", choices=("bg", "en"), default=None, help=tr("език на интерфейса (bg/en)", "display language (bg/en)"))
+    add_common_arguments(parser)
     parser.add_argument("-m", "--m", "--mode", choices=("o", "r", "d", "о", "р", "д"), default="o",
                         help=tr("режим: o=офлайн, r=реална сметка, d=демо сметка", "mode: o=offline, r=real, d=demo"))
     parser.add_argument("--closed", default="5",
@@ -991,9 +959,6 @@ if __name__ == "__main__":
     parser.add_argument("--be", metavar="SYMBOL",
                         help=tr("премести SL на нетния вход (Break-Even + комисиони от IBKR) за отворена позиция",
                                 "move SL to net entry (Break-Even + IBKR commissions) for an open position"))
-    parser.add_argument("--legend", action="store_true",
-                        help=tr("отпечатва двуезична легенда за параметрите и колоните",
-                                "print bilingual legend for parameters and columns"))
     
     default_from = f"{datetime.now().year}-01-01"
     default_to = datetime.now().strftime("%Y-%m-%d")
@@ -1008,12 +973,7 @@ if __name__ == "__main__":
                         help=tr("покажи статистиката за цялата история без ограничение по дата",
                                 "show statistics for all time without date filtering"))
     args = parser.parse_args()
-    if args.lang:
-        set_language(args.lang)
-
-    if args.legend:
-        print_journal_legend()
-        raise SystemExit(0)
+    handle_common_arguments(args, parser, "ibkr_journal")
     
     closed_raw = str(args.closed).strip().lower()
     if closed_raw == "all":

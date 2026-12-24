@@ -1,0 +1,2932 @@
+{
+  "plans": {
+    "bg": {
+      "title": "ЛЕГЕНДА И ПАРАМЕТРИ НА PLANS",
+      "sections": [
+        {
+          "type": "list",
+          "title": "Управление на планове",
+          "items": [
+            {
+              "label": "--add TICKER",
+              "color": "green",
+              "description": "Нов план (изисква --qty, --plan и --sl за SWING)."
+            },
+            {
+              "label": "--edit ID",
+              "color": "cyan",
+              "description": "Редакция на съществуващ план по ID."
+            },
+            {
+              "label": "--done ID [--entry]",
+              "color": "green",
+              "description": "Маркира чакащ план като EXECUTED (--avg е синоним на --entry)."
+            },
+            {
+              "label": "--cancel ID",
+              "color": "yellow",
+              "description": "Маркира чакащ план като EXPIRED."
+            },
+            {
+              "label": "--purge ID",
+              "color": "red",
+              "description": "Изтрива план без остатък."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Филтри, събития и история",
+          "items": [
+            {
+              "label": "-t / --type S|L",
+              "color": "cyan",
+              "description": "Тип на плана: SWING (S) или LONG / ETF (L)."
+            },
+            {
+              "label": "-m / --mode R|D",
+              "color": "cyan",
+              "description": "Режим: R (Real) или D (Demo)."
+            },
+            {
+              "label": "--check-earnings",
+              "color": "cyan",
+              "description": "Проверява Earnings Date и Ex-Dividend Date до 14 дни през дневния кеш."
+            },
+            {
+              "label": "--history",
+              "color": "cyan",
+              "description": "Показва архивираните планове без EXPIRED (--days N, --months N или --all-time)."
+            },
+            {
+              "label": "--expired",
+              "color": "cyan",
+              "description": "Показва само EXPIRED; с --history показва всички архивирани планове."
+            },
+            {
+              "label": "--days N / --months N",
+              "color": "cyan",
+              "description": "Период назад за историята; по подразбиране са последните 30 дни."
+            },
+            {
+              "label": "--all-time",
+              "color": "cyan",
+              "description": "Показва цялата история без ограничение по дата."
+            },
+            {
+              "label": "--lang bg|en",
+              "color": "cyan",
+              "description": "Език на интерфейса."
+            },
+            {
+              "label": "--legend",
+              "color": "cyan",
+              "description": "Показва тази справка и излиза."
+            },
+            {
+              "label": "Бележка",
+              "color": "yellow",
+              "description": "--history и --expired не се комбинират с --add, --edit, --done, --cancel или --purge."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Цветови тагове в --note",
+          "items": [
+            {
+              "label": "[g]...[/g]",
+              "color": "green",
+              "description": "Зелено."
+            },
+            {
+              "label": "[y]...[/y]",
+              "color": "yellow",
+              "description": "Жълто."
+            },
+            {
+              "label": "[r]...[/r]",
+              "color": "red",
+              "description": "Червено."
+            },
+            {
+              "label": "[c]...[/c]",
+              "color": "cyan",
+              "description": "Циан."
+            }
+          ]
+        }
+      ]
+    },
+    "en": {
+      "title": "PLANS LEGEND & PARAMETERS",
+      "sections": [
+        {
+          "type": "list",
+          "title": "Plan Management",
+          "items": [
+            {
+              "label": "--add TICKER",
+              "color": "green",
+              "description": "New plan (requires --qty, --plan, and --sl for SWING)."
+            },
+            {
+              "label": "--edit ID",
+              "color": "cyan",
+              "description": "Edit an existing plan by ID."
+            },
+            {
+              "label": "--done ID [--entry]",
+              "color": "green",
+              "description": "Mark pending plan as EXECUTED (--avg aliases --entry)."
+            },
+            {
+              "label": "--cancel ID",
+              "color": "yellow",
+              "description": "Mark pending plan as EXPIRED."
+            },
+            {
+              "label": "--purge ID",
+              "color": "red",
+              "description": "Permanently delete a plan."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Filters, Events & History",
+          "items": [
+            {
+              "label": "-t / --type S|L",
+              "color": "cyan",
+              "description": "Plan type: SWING (S) or LONG / ETF (L)."
+            },
+            {
+              "label": "-m / --mode R|D",
+              "color": "cyan",
+              "description": "Mode: R (Real) or D (Demo)."
+            },
+            {
+              "label": "--check-earnings",
+              "color": "cyan",
+              "description": "Checks Earnings Date and Ex-Dividend Date within 14 days via daily cache."
+            },
+            {
+              "label": "--history",
+              "color": "cyan",
+              "description": "Shows archived plans excluding EXPIRED (--days N, --months N, or --all-time)."
+            },
+            {
+              "label": "--expired",
+              "color": "cyan",
+              "description": "Shows only EXPIRED plans; with --history shows all archived plans."
+            },
+            {
+              "label": "--days N / --months N",
+              "color": "cyan",
+              "description": "History lookback period; defaults to the last 30 days."
+            },
+            {
+              "label": "--all-time",
+              "color": "cyan",
+              "description": "Shows all history without a date limit."
+            },
+            {
+              "label": "--lang bg|en",
+              "color": "cyan",
+              "description": "Interface language."
+            },
+            {
+              "label": "--legend",
+              "color": "cyan",
+              "description": "Displays this reference and exits."
+            },
+            {
+              "label": "Note",
+              "color": "yellow",
+              "description": "--history and --expired cannot be combined with --add, --edit, --done, --cancel, or --purge."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Inline Color Tags in --note",
+          "items": [
+            {
+              "label": "[g]...[/g]",
+              "color": "green",
+              "description": "Green."
+            },
+            {
+              "label": "[y]...[/y]",
+              "color": "yellow",
+              "description": "Yellow."
+            },
+            {
+              "label": "[r]...[/r]",
+              "color": "red",
+              "description": "Red."
+            },
+            {
+              "label": "[c]...[/c]",
+              "color": "cyan",
+              "description": "Cyan."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "fundamentals": {
+    "bg": {
+      "title": "ЛЕГЕНДА ЗА ФУНДАМЕНТАЛНИТЕ ПОКАЗАТЕЛИ И ПАРАМЕТРИ",
+      "sections": [
+        {
+          "type": "table",
+          "columns": [
+            {
+              "label": "КОЛОНА",
+              "source": "key",
+              "width": 6
+            },
+            {
+              "label": "ПОКАЗАТЕЛ",
+              "source": "description",
+              "width": 28
+            },
+            {
+              "label": "СИЛНО",
+              "source": "colored_ranges.green",
+              "width": 24,
+              "color": "green"
+            },
+            {
+              "label": "УМЕРЕНО",
+              "source": "colored_ranges.yellow",
+              "width": 24,
+              "color": "yellow"
+            },
+            {
+              "label": "РИСК / ВНИМАНИЕ",
+              "source": "colored_ranges.red",
+              "width": 24,
+              "color": "red"
+            }
+          ],
+          "rows": [
+            {
+              "key": "P/E",
+              "description": "Цена / Печалба (TTM)",
+              "colored_ranges": {
+                "green": "< 20",
+                "yellow": "20 .. 40",
+                "red": "> 40"
+              }
+            },
+            {
+              "key": "P/Ee",
+              "description": "Forward P/E (суфикс e)",
+              "colored_ranges": {
+                "green": "< 20e",
+                "yellow": "20e .. 45e",
+                "red": "> 45e"
+              }
+            },
+            {
+              "key": "P/E*",
+              "description": "REIT P/FFO (суфикс F)",
+              "colored_ranges": {
+                "green": "< 15F",
+                "yellow": "15F .. 50F",
+                "red": "> 50F"
+              }
+            },
+            {
+              "key": "PEG",
+              "description": "P/E към ръст на EPS",
+              "colored_ranges": {
+                "green": "<= 1.20",
+                "yellow": "1.21 .. 2.00",
+                "red": "> 2.00"
+              }
+            },
+            {
+              "key": "ND/EB",
+              "description": "Нетен дълг / EBITDA",
+              "colored_ranges": {
+                "green": "< 2.0x",
+                "yellow": "2.0x .. 4.0x",
+                "red": "> 4.0x"
+              }
+            },
+            {
+              "key": "C/D",
+              "description": "Кеш / Общ дълг",
+              "colored_ranges": {
+                "green": ">= 0.50x",
+                "yellow": "0.15x .. 0.49x",
+                "red": "< 0.15x"
+              }
+            },
+            {
+              "key": "INT",
+              "description": "Лихвено покритие",
+              "colored_ranges": {
+                "green": ">= 6.0x",
+                "yellow": "2.5x .. 5.9x",
+                "red": "< 2.5x"
+              }
+            },
+            {
+              "key": "REV%",
+              "description": "Ръст приходи (YoY)",
+              "colored_ranges": {
+                "green": ">= +15.0%",
+                "yellow": "0.0% .. +14.9%",
+                "red": "< 0.0%"
+              }
+            },
+            {
+              "key": "GM%",
+              "description": "Брутен марж",
+              "colored_ranges": {
+                "green": ">= 55.0%",
+                "yellow": "25.0% .. 54.9%",
+                "red": "< 25.0%"
+              }
+            },
+            {
+              "key": "OM%",
+              "description": "Оперативен марж",
+              "colored_ranges": {
+                "green": ">= 15.0%",
+                "yellow": "0.0% .. 14.9%",
+                "red": "< 0.0%"
+              }
+            },
+            {
+              "key": "ROE%",
+              "description": "Възвръщаемост капитал",
+              "colored_ranges": {
+                "green": ">= 15.0%",
+                "yellow": "5.0% .. 14.9%",
+                "red": "< 5.0%"
+              }
+            },
+            {
+              "key": "FCFY%",
+              "description": "Свободен кеш / Паз. кап.",
+              "colored_ranges": {
+                "green": ">= 4.0%",
+                "yellow": "0.0% .. 3.9%",
+                "red": "< 0.0%"
+              }
+            },
+            {
+              "key": "SH%",
+              "description": "Шорт интерес (% float)",
+              "colored_ranges": {
+                "green": "< 5.0%",
+                "yellow": "5.0% .. 15.0%",
+                "red": "> 15.0%"
+              }
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "CLI параметри",
+          "items": [
+            {
+              "label": "--tickers T1 T2 ...",
+              "color": "cyan",
+              "description": "Списък от тикери за оценка."
+            },
+            {
+              "label": "--refresh",
+              "color": "cyan",
+              "description": "Принудително обновяване независимо от кеша и TTL."
+            },
+            {
+              "label": "--cached-price",
+              "color": "cyan",
+              "description": "Ползва reference_price от кеша без пакетна заявка за цени."
+            },
+            {
+              "label": "--cleanup [DAYS]",
+              "color": "cyan",
+              "description": "Изтрива записи по-стари от DAYS дни (по подразбиране 60)."
+            },
+            {
+              "label": "--lang bg|en",
+              "color": "cyan",
+              "description": "Език на интерфейса."
+            },
+            {
+              "label": "--legend",
+              "color": "cyan",
+              "description": "Показва тази справка и излиза."
+            }
+          ]
+        }
+      ]
+    },
+    "en": {
+      "title": "FUNDAMENTALS LEGEND & CLI OPTIONS",
+      "sections": [
+        {
+          "type": "table",
+          "columns": [
+            {
+              "label": "COL",
+              "source": "key",
+              "width": 6
+            },
+            {
+              "label": "METRIC",
+              "source": "description",
+              "width": 28
+            },
+            {
+              "label": "STRONG",
+              "source": "colored_ranges.green",
+              "width": 24,
+              "color": "green"
+            },
+            {
+              "label": "MODERATE",
+              "source": "colored_ranges.yellow",
+              "width": 24,
+              "color": "yellow"
+            },
+            {
+              "label": "RISK / CAUTION",
+              "source": "colored_ranges.red",
+              "width": 24,
+              "color": "red"
+            }
+          ],
+          "rows": [
+            {
+              "key": "P/E",
+              "description": "Price / Earnings (TTM)",
+              "colored_ranges": {
+                "green": "< 20",
+                "yellow": "20 .. 40",
+                "red": "> 40"
+              }
+            },
+            {
+              "key": "P/Ee",
+              "description": "Forward P/E (suffix e)",
+              "colored_ranges": {
+                "green": "< 20e",
+                "yellow": "20e .. 45e",
+                "red": "> 45e"
+              }
+            },
+            {
+              "key": "P/E*",
+              "description": "REIT P/FFO (suffix F)",
+              "colored_ranges": {
+                "green": "< 15F",
+                "yellow": "15F .. 50F",
+                "red": "> 50F"
+              }
+            },
+            {
+              "key": "PEG",
+              "description": "P/E to EPS growth",
+              "colored_ranges": {
+                "green": "<= 1.20",
+                "yellow": "1.21 .. 2.00",
+                "red": "> 2.00"
+              }
+            },
+            {
+              "key": "ND/EB",
+              "description": "Net Debt / EBITDA",
+              "colored_ranges": {
+                "green": "< 2.0x",
+                "yellow": "2.0x .. 4.0x",
+                "red": "> 4.0x"
+              }
+            },
+            {
+              "key": "C/D",
+              "description": "Cash / Total Debt",
+              "colored_ranges": {
+                "green": ">= 0.50x",
+                "yellow": "0.15x .. 0.49x",
+                "red": "< 0.15x"
+              }
+            },
+            {
+              "key": "INT",
+              "description": "Interest Coverage",
+              "colored_ranges": {
+                "green": ">= 6.0x",
+                "yellow": "2.5x .. 5.9x",
+                "red": "< 2.5x"
+              }
+            },
+            {
+              "key": "REV%",
+              "description": "Revenue Growth (YoY)",
+              "colored_ranges": {
+                "green": ">= +15.0%",
+                "yellow": "0.0% .. +14.9%",
+                "red": "< 0.0%"
+              }
+            },
+            {
+              "key": "GM%",
+              "description": "Gross Margin",
+              "colored_ranges": {
+                "green": ">= 55.0%",
+                "yellow": "25.0% .. 54.9%",
+                "red": "< 25.0%"
+              }
+            },
+            {
+              "key": "OM%",
+              "description": "Operating Margin",
+              "colored_ranges": {
+                "green": ">= 15.0%",
+                "yellow": "0.0% .. 14.9%",
+                "red": "< 0.0%"
+              }
+            },
+            {
+              "key": "ROE%",
+              "description": "Return on Equity",
+              "colored_ranges": {
+                "green": ">= 15.0%",
+                "yellow": "5.0% .. 14.9%",
+                "red": "< 5.0%"
+              }
+            },
+            {
+              "key": "FCFY%",
+              "description": "FCF Yield",
+              "colored_ranges": {
+                "green": ">= 4.0%",
+                "yellow": "0.0% .. 3.9%",
+                "red": "< 0.0%"
+              }
+            },
+            {
+              "key": "SH%",
+              "description": "Short % of Float",
+              "colored_ranges": {
+                "green": "< 5.0%",
+                "yellow": "5.0% .. 15.0%",
+                "red": "> 15.0%"
+              }
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "CLI Options",
+          "items": [
+            {
+              "label": "--tickers T1 T2 ...",
+              "color": "cyan",
+              "description": "List of tickers to evaluate."
+            },
+            {
+              "label": "--refresh",
+              "color": "cyan",
+              "description": "Force refresh, bypassing cache and TTL."
+            },
+            {
+              "label": "--cached-price",
+              "color": "cyan",
+              "description": "Use cached reference_price without fetching live prices."
+            },
+            {
+              "label": "--cleanup [DAYS]",
+              "color": "cyan",
+              "description": "Delete cache entries older than DAYS (default: 60)."
+            },
+            {
+              "label": "--lang bg|en",
+              "color": "cyan",
+              "description": "Interface language."
+            },
+            {
+              "label": "--legend",
+              "color": "cyan",
+              "description": "Displays this reference and exits."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "macro": {
+    "bg": {
+      "title": "ЛЕГЕНДА ЗА MACRO DASHBOARD",
+      "sections": [
+        {
+          "type": "list",
+          "title": "Процентни промени: ДНЕС, спрямо пълзящи средни и секторни спредове",
+          "items": [
+            {
+              "label": "> +0.50%",
+              "color": "green",
+              "description": "Положителна промяна; в секторните сравнения означава преднина на лявата група."
+            },
+            {
+              "label": "-0.50% .. +0.50%",
+              "color": "yellow",
+              "description": "Неутрална зона, включително двете гранични стойности."
+            },
+            {
+              "label": "< -0.50%",
+              "color": "red",
+              "description": "Отрицателна промяна; в секторните сравнения означава преднина на дясната група."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Инверсни индикатори (VIX, US10Y, UUP, WTI)",
+          "items": [
+            {
+              "label": "< -0.50%",
+              "color": "green",
+              "description": "Благоприятно за акциите според инверсната логика."
+            },
+            {
+              "label": "-0.50% .. +0.50%",
+              "color": "yellow",
+              "description": "Неутрално движение."
+            },
+            {
+              "label": "> +0.50%",
+              "color": "red",
+              "description": "Неблагоприятно за акциите според инверсната логика."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Статус в секторните сравнения (спред спрямо {ma20_label})",
+          "items": [
+            {
+              "label": "> +1.00%",
+              "color": "green",
+              "description": "Води лявата група."
+            },
+            {
+              "label": "-1.00% .. +1.00%",
+              "color": "cyan",
+              "description": "Баланс; границите ±1.00% са включени."
+            },
+            {
+              "label": "< -1.00%",
+              "color": "yellow",
+              "description": "Води дясната група."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Референтни сектори",
+          "items": [
+            {
+              "label": "XLV / XLP / XLK",
+              "color": "cyan",
+              "description": "Ключови референтни сектори за XDWH / XDWS / SMH."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Цветове на точковите оценки (0–10)",
+          "items": [
+            {
+              "label": "7–10",
+              "color": "green",
+              "description": "Висока оценка."
+            },
+            {
+              "label": "5–6",
+              "color": "yellow",
+              "description": "Средна оценка."
+            },
+            {
+              "label": "0–4",
+              "color": "red",
+              "description": "Ниска оценка."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "SWING оценка (максимум 10 точки)",
+          "items": [
+            {
+              "label": "+2",
+              "color": "cyan",
+              "description": "Цена над MA20, но под +4.5% спрямо нея: 0% < разлика < +4.5%."
+            },
+            {
+              "label": "+2",
+              "color": "cyan",
+              "description": "Цена над MA50 и MA20 над MA50."
+            },
+            {
+              "label": "+2",
+              "color": "cyan",
+              "description": "Цена над MA200."
+            },
+            {
+              "label": "+2",
+              "color": "cyan",
+              "description": "Средната абсолютна промяна между дневните цени на затваряне за последните 5 затворени сесии, разделена на средната за последните 14 сесии, е под 0.95."
+            },
+            {
+              "label": "+1",
+              "color": "cyan",
+              "description": "Доходността на сектора за 20 сесии е по-висока от доходността на SPY."
+            },
+            {
+              "label": "+1",
+              "color": "cyan",
+              "description": "Дневната промяна е положителна."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "UCITS оценка (максимум 10 точки)",
+          "items": [
+            {
+              "label": "MA200",
+              "color": "cyan",
+              "description": "При цена на или под MA200 оценката е 0. Над MA200 се дават 1 точка до +1.5% включително и 2 точки над +1.5%."
+            },
+            {
+              "label": "+1",
+              "color": "cyan",
+              "description": "При поне 220 наблюдения: избраната MA200 е над стойността си отпреди 20 сесии."
+            },
+            {
+              "label": "+1 .. +3",
+              "color": "cyan",
+              "description": "Спрямо MA20: +3 за -3.5% .. -0.5% включително; +2 за -5.5% .. под -3.5%; +1 за над 0% до +2% включително."
+            },
+            {
+              "label": "+1 .. +2",
+              "color": "cyan",
+              "description": "Спрямо MA50: +2 за 0% .. +2% включително; +1 за -1.5% .. под 0%."
+            },
+            {
+              "label": "+1",
+              "color": "cyan",
+              "description": "Дневната промяна е положителна."
+            },
+            {
+              "label": "+1",
+              "color": "cyan",
+              "description": "RSI(14) е между 38 и 52 включително."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Маркер [ROLL] във фючърсната таблица",
+          "items": [
+            {
+              "label": "[ROLL]",
+              "color": "yellow",
+              "description": "Последният дневен бар е от прозореца от третия петък до понеделника след него през март, юни, септември или декември, а абсолютният гап Open спрямо предишния Close е поне 0.35%. Промяната ДНЕС се смята спрямо Open на новия контракт; пълзящите средни се смятат по наличната серия Close, която включва предишния контракт."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "CLI параметри",
+          "items": [
+            {
+              "label": "--ma ema|sma|hybrid",
+              "color": "cyan",
+              "description": "Избор на пълзящи средни: EMA за всички; SMA за всички; или EMA20 + SMA50 + SMA200 (по подразбиране)."
+            },
+            {
+              "label": "--sector-comparisons PATH",
+              "color": "cyan",
+              "description": "JSON конфигурация на секторните групи; по подразбиране cfg/sector_comparisons.json."
+            },
+            {
+              "label": "--lang bg|en",
+              "color": "cyan",
+              "description": "Език на интерфейса."
+            },
+            {
+              "label": "--legend",
+              "color": "cyan",
+              "description": "Показва тази справка и излиза."
+            }
+          ]
+        }
+      ]
+    },
+    "en": {
+      "title": "MACRO DASHBOARD LEGEND",
+      "sections": [
+        {
+          "type": "list",
+          "title": "Percentage changes: TODAY, versus moving averages, and sector spreads",
+          "items": [
+            {
+              "label": "> +0.50%",
+              "color": "green",
+              "description": "Positive change; in sector comparisons, the left group leads."
+            },
+            {
+              "label": "-0.50% .. +0.50%",
+              "color": "yellow",
+              "description": "Neutral zone, including both boundary values."
+            },
+            {
+              "label": "< -0.50%",
+              "color": "red",
+              "description": "Negative change; in sector comparisons, the right group leads."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Inverse indicators (VIX, US10Y, UUP, WTI)",
+          "items": [
+            {
+              "label": "< -0.50%",
+              "color": "green",
+              "description": "Favorable for equities under the inverse logic."
+            },
+            {
+              "label": "-0.50% .. +0.50%",
+              "color": "yellow",
+              "description": "Neutral movement."
+            },
+            {
+              "label": "> +0.50%",
+              "color": "red",
+              "description": "Unfavorable for equities under the inverse logic."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Sector comparison status (spread versus {ma20_label})",
+          "items": [
+            {
+              "label": "> +1.00%",
+              "color": "green",
+              "description": "Left group leads."
+            },
+            {
+              "label": "-1.00% .. +1.00%",
+              "color": "cyan",
+              "description": "Balanced; both ±1.00% boundaries are included."
+            },
+            {
+              "label": "< -1.00%",
+              "color": "yellow",
+              "description": "Right group leads."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Reference sectors",
+          "items": [
+            {
+              "label": "XLV / XLP / XLK",
+              "color": "cyan",
+              "description": "Key reference sectors for XDWH / XDWS / SMH."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Score colors (0–10)",
+          "items": [
+            {
+              "label": "7–10",
+              "color": "green",
+              "description": "High score."
+            },
+            {
+              "label": "5–6",
+              "color": "yellow",
+              "description": "Mid-range score."
+            },
+            {
+              "label": "0–4",
+              "color": "red",
+              "description": "Low score."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "SWING score (10 points maximum)",
+          "items": [
+            {
+              "label": "+2",
+              "color": "cyan",
+              "description": "Price is above MA20 but less than 4.5% above it: 0% < distance < +4.5%."
+            },
+            {
+              "label": "+2",
+              "color": "cyan",
+              "description": "Price is above MA50 and MA20 is above MA50."
+            },
+            {
+              "label": "+2",
+              "color": "cyan",
+              "description": "Price is above MA200."
+            },
+            {
+              "label": "+2",
+              "color": "cyan",
+              "description": "Average absolute change between daily closing prices over the last 5 closed sessions divided by the 14-session average is below 0.95."
+            },
+            {
+              "label": "+1",
+              "color": "cyan",
+              "description": "The sector's 20-session return is greater than SPY's return."
+            },
+            {
+              "label": "+1",
+              "color": "cyan",
+              "description": "The daily change is positive."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "UCITS score (10 points maximum)",
+          "items": [
+            {
+              "label": "MA200",
+              "color": "cyan",
+              "description": "At or below MA200, the score is 0. Above MA200, award 1 point through +1.5% inclusive and 2 points above +1.5%."
+            },
+            {
+              "label": "+1",
+              "color": "cyan",
+              "description": "With at least 220 observations, the selected MA200 is above its value 20 sessions earlier."
+            },
+            {
+              "label": "+1 .. +3",
+              "color": "cyan",
+              "description": "Versus MA20: +3 for -3.5% .. -0.5% inclusive; +2 for -5.5% .. below -3.5%; +1 for above 0% through +2% inclusive."
+            },
+            {
+              "label": "+1 .. +2",
+              "color": "cyan",
+              "description": "Versus MA50: +2 for 0% .. +2% inclusive; +1 for -1.5% .. below 0%."
+            },
+            {
+              "label": "+1",
+              "color": "cyan",
+              "description": "The daily change is positive."
+            },
+            {
+              "label": "+1",
+              "color": "cyan",
+              "description": "RSI(14) is between 38 and 52 inclusive."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "[ROLL] marker in the futures table",
+          "items": [
+            {
+              "label": "[ROLL]",
+              "color": "yellow",
+              "description": "The latest daily bar is in the window from the third Friday through the following Monday in March, June, September, or December, and the absolute Open gap versus the previous Close is at least 0.35%. TODAY change is measured from the new contract Open; moving averages use the available Close series, which includes the prior contract."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "CLI options",
+          "items": [
+            {
+              "label": "--ma ema|sma|hybrid",
+              "color": "cyan",
+              "description": "Choose moving averages: all EMA; all SMA; or EMA20 + SMA50 + SMA200 (default)."
+            },
+            {
+              "label": "--sector-comparisons PATH",
+              "color": "cyan",
+              "description": "JSON configuration for sector groups; defaults to cfg/sector_comparisons.json."
+            },
+            {
+              "label": "--lang bg|en",
+              "color": "cyan",
+              "description": "Interface language."
+            },
+            {
+              "label": "--legend",
+              "color": "cyan",
+              "description": "Displays this reference and exits."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "market_regime": {
+    "bg": {
+      "title": "ЛЕГЕНДА ЗА ПАЗАРНИЯ РЕЖИМ И ВАЛУТЕН / ЛИХВЕН РИСК",
+      "sections": [
+        {
+          "type": "list",
+          "title": "Оценка на пазарния режим (0–5 точки)",
+          "items": [
+            {
+              "label": "+2",
+              "color": "cyan",
+              "description": "RSP е над избраната MA50."
+            },
+            {
+              "label": "+1",
+              "color": "cyan",
+              "description": "RSP е над избраната MA20."
+            },
+            {
+              "label": "+1",
+              "color": "cyan",
+              "description": "IWM е над избраната MA50."
+            },
+            {
+              "label": "+1",
+              "color": "cyan",
+              "description": "VIX е под 20."
+            },
+            {
+              "label": "SPY",
+              "color": "cyan",
+              "description": "Показва се за сравнение; не участва в точковата оценка."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Светофар на широкия пазар",
+          "items": [
+            {
+              "label": "ЧЕРВЕН",
+              "color": "red",
+              "description": "RSP е под MA200, или VIX е поне 27, или оценката е 0. Достатъчно е едно от условията."
+            },
+            {
+              "label": "ЗЕЛЕН",
+              "color": "green",
+              "description": "Оценката е поне 4, RSP MA20 > MA50 > MA200 и дневният скок на VIX не надхвърля 12%."
+            },
+            {
+              "label": "ЖЪЛТ",
+              "color": "yellow",
+              "description": "Когато няма червен тригер: оценката е 1–3; или е поне 4, но има дневен скок на VIX над 12% и/или липсва част от подредбата MA20 > MA50 > MA200."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "VIX: цвят и точков бонус",
+          "items": [
+            {
+              "label": "< 18",
+              "color": "green",
+              "description": "Зелен цвят на VIX."
+            },
+            {
+              "label": "18 .. под 27",
+              "color": "yellow",
+              "description": "Жълт цвят на VIX."
+            },
+            {
+              "label": ">= 27",
+              "color": "red",
+              "description": "Червен VIX и директен тригер за червения режим."
+            },
+            {
+              "label": "< 20",
+              "color": "cyan",
+              "description": "Добавя 1 точка към пазарната оценка; това е отделен праг от цвета на VIX."
+            },
+            {
+              "label": "> +12%",
+              "color": "yellow",
+              "description": "Дневен скок над този праг блокира зеления режим."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Ротация RSP/SPY",
+          "items": [
+            {
+              "label": "ЗЕЛЕНА",
+              "color": "green",
+              "description": "Съотношението RSP/SPY е над избраните MA20 и MA50."
+            },
+            {
+              "label": "УМЕРЕНА",
+              "color": "yellow",
+              "description": "Съотношението е над MA50, но не е едновременно над MA20 и MA50."
+            },
+            {
+              "label": "ДОМИНАЦИЯ НА ГИГАНТИТЕ",
+              "color": "red",
+              "description": "Съотношението RSP/SPY не е над MA50."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Валутен риск EUR/USD",
+          "items": [
+            {
+              "label": "EUR/USD < {ma50_label}",
+              "color": "yellow",
+              "description": "Скъп долар: плюс за съществуващите USD позиции; препоръката е за нови EUR активи."
+            },
+            {
+              "label": "EUR/USD >= {ma50_label}",
+              "color": "green",
+              "description": "Евтин долар: по-изгодни са нови покупки в USD активи."
+            },
+            {
+              "label": "Волатилност",
+              "color": "cyan",
+              "description": "Стандартното отклонение на дневните EUR/USD доходности, умножено по √252."
+            },
+            {
+              "label": "USD експозиция",
+              "color": "cyan",
+              "description": "Оценка по стойността на позициите и зададените приблизителни дялове: EUNL 70%, SMH 85%, XDWH 72%, XDWS 62%, IS3N 25%; непосочените тикери се броят като 0%."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Лихвен риск: US 10Y (US10Y / ^TNX)",
+          "items": [
+            {
+              "label": "<= +10 bps",
+              "color": "green",
+              "description": "Зелено; включва и спад на доходността."
+            },
+            {
+              "label": "> +10 до +30 bps",
+              "color": "yellow",
+              "description": "Жълто; +30 bps включително."
+            },
+            {
+              "label": "> +30 bps",
+              "color": "red",
+              "description": "Червено."
+            },
+            {
+              "label": "1м промяна",
+              "color": "cyan",
+              "description": "Текущата доходност минус тази отпреди около 22 търговски сесии, превърнато в bps."
+            },
+            {
+              "label": "Корелация < -0.15",
+              "color": "yellow",
+              "description": "Портфейлът се отбелязва като уязвим при ръст на лихвите."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "CLI параметри",
+          "items": [
+            {
+              "label": "--ma ema|sma|hybrid",
+              "color": "cyan",
+              "description": "Избор на пълзящи средни: EMA за всички; SMA за всички; или EMA20 + SMA50 + SMA200 (по подразбиране)."
+            },
+            {
+              "label": "--lang bg|en",
+              "color": "cyan",
+              "description": "Език на интерфейса."
+            },
+            {
+              "label": "--legend",
+              "color": "cyan",
+              "description": "Показва тази справка и излиза."
+            }
+          ]
+        }
+      ]
+    },
+    "en": {
+      "title": "MARKET REGIME & CURRENCY / RATE RISK LEGEND",
+      "sections": [
+        {
+          "type": "list",
+          "title": "Market regime score (0–5 points)",
+          "items": [
+            {
+              "label": "+2",
+              "color": "cyan",
+              "description": "RSP is above the selected MA50."
+            },
+            {
+              "label": "+1",
+              "color": "cyan",
+              "description": "RSP is above the selected MA20."
+            },
+            {
+              "label": "+1",
+              "color": "cyan",
+              "description": "IWM is above the selected MA50."
+            },
+            {
+              "label": "+1",
+              "color": "cyan",
+              "description": "VIX is below 20."
+            },
+            {
+              "label": "SPY",
+              "color": "cyan",
+              "description": "Shown for comparison; it does not contribute to the score."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Broad market traffic light",
+          "items": [
+            {
+              "label": "RED",
+              "color": "red",
+              "description": "RSP is below MA200, or VIX is at least 27, or the score is 0. Any one condition is sufficient."
+            },
+            {
+              "label": "GREEN",
+              "color": "green",
+              "description": "Score is at least 4, RSP MA20 > MA50 > MA200, and the daily VIX jump does not exceed 12%."
+            },
+            {
+              "label": "YELLOW",
+              "color": "yellow",
+              "description": "When no red trigger applies: score is 1–3; or score is at least 4 but the daily VIX jump is above 12% and/or part of the MA20 > MA50 > MA200 alignment is missing."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "VIX: display color and score bonus",
+          "items": [
+            {
+              "label": "< 18",
+              "color": "green",
+              "description": "VIX is green."
+            },
+            {
+              "label": "18 .. below 27",
+              "color": "yellow",
+              "description": "VIX is yellow."
+            },
+            {
+              "label": ">= 27",
+              "color": "red",
+              "description": "VIX is red and directly triggers the red regime."
+            },
+            {
+              "label": "< 20",
+              "color": "cyan",
+              "description": "Adds 1 point to the market score; this threshold is separate from the VIX color thresholds."
+            },
+            {
+              "label": "> +12%",
+              "color": "yellow",
+              "description": "A daily jump above this threshold blocks the green regime."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "RSP/SPY rotation",
+          "items": [
+            {
+              "label": "GREEN",
+              "color": "green",
+              "description": "RSP/SPY is above the selected MA20 and MA50."
+            },
+            {
+              "label": "MODERATE",
+              "color": "yellow",
+              "description": "The ratio is above MA50 but is not above both MA20 and MA50."
+            },
+            {
+              "label": "MEGA CAPS DOMINATE",
+              "color": "red",
+              "description": "RSP/SPY is not above MA50."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "EUR/USD currency risk",
+          "items": [
+            {
+              "label": "EUR/USD < {ma50_label}",
+              "color": "yellow",
+              "description": "Strong dollar: positive for existing USD positions; guidance favors new EUR assets."
+            },
+            {
+              "label": "EUR/USD >= {ma50_label}",
+              "color": "green",
+              "description": "Weak dollar: new USD asset purchases are more favorable."
+            },
+            {
+              "label": "Volatility",
+              "color": "cyan",
+              "description": "Standard deviation of daily EUR/USD returns multiplied by √252."
+            },
+            {
+              "label": "USD exposure",
+              "color": "cyan",
+              "description": "Estimated from position values and approximate fractions: EUNL 70%, SMH 85%, XDWH 72%, XDWS 62%, IS3N 25%; unlisted tickers count as 0%."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Interest rate risk: US 10Y (US10Y / ^TNX)",
+          "items": [
+            {
+              "label": "<= +10 bps",
+              "color": "green",
+              "description": "Green; includes falling yields."
+            },
+            {
+              "label": "> +10 to +30 bps",
+              "color": "yellow",
+              "description": "Yellow; includes +30 bps."
+            },
+            {
+              "label": "> +30 bps",
+              "color": "red",
+              "description": "Red."
+            },
+            {
+              "label": "1m change",
+              "color": "cyan",
+              "description": "Current yield minus the yield about 22 trading sessions earlier, converted to bps."
+            },
+            {
+              "label": "Correlation < -0.15",
+              "color": "yellow",
+              "description": "The portfolio is marked vulnerable to rising rates."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "CLI options",
+          "items": [
+            {
+              "label": "--ma ema|sma|hybrid",
+              "color": "cyan",
+              "description": "Choose moving averages: all EMA; all SMA; or EMA20 + SMA50 + SMA200 (default)."
+            },
+            {
+              "label": "--lang bg|en",
+              "color": "cyan",
+              "description": "Interface language."
+            },
+            {
+              "label": "--legend",
+              "color": "cyan",
+              "description": "Displays this reference and exits."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "sector_breadth": {
+    "bg": {
+      "title": "ЛЕГЕНДА ЗА ШИРИНАТА НА СЕКТОРИТЕ",
+      "sections": [
+        {
+          "type": "list",
+          "title": "Какво сравнява таблицата",
+          "items": [
+            {
+              "label": "СИГНАТУРА",
+              "color": "cyan",
+              "description": "Равно претеглен ETF (equal-weight) срещу капитализационно претегления (cap-weight) за същия пазар или сектор."
+            },
+            {
+              "label": "СТАТУС",
+              "color": "cyan",
+              "description": "Съчетание от позицията на equal-weight ETF спрямо собствената му MA20 и относителната сила на equal/cap съотношението спрямо неговата MA20."
+            },
+            {
+              "label": "ДНЕС",
+              "color": "cyan",
+              "description": "Дневната доходност на equal-weight ETF минус дневната доходност на cap-weight ETF, в процентни пункта."
+            },
+            {
+              "label": "vs MA20",
+              "color": "cyan",
+              "description": "Отклонението на съотношението equal-weight/cap-weight от MA20 на същото съотношение; не е отклонението на отделния ETF от неговата MA20."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Цветове на процентните стойности",
+          "items": [
+            {
+              "label": "> +0.20%",
+              "color": "green",
+              "description": "Положителна разлика над неутралната зона."
+            },
+            {
+              "label": "-0.20% .. +0.20%",
+              "color": "yellow",
+              "description": "Неутрална зона; включва точно -0.20% и +0.20%."
+            },
+            {
+              "label": "< -0.20%",
+              "color": "red",
+              "description": "Отрицателна разлика под неутралната зона."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Правила за статуса",
+          "items": [
+            {
+              "label": "Equal/cap",
+              "color": "cyan",
+              "description": "Това е цена на equal-weight ETF, разделена на цена на cap-weight ETF. Ако съотношението е над собствената си MA20, equal-weight се представя по-добре спрямо cap-weight; ако е под нея, cap-weight се представя по-добре."
+            },
+            {
+              "label": "±0.20%",
+              "color": "cyan",
+              "description": "Показва с колко процента текущото съотношение е над или под собствената си MA20; стойностите в този диапазон се считат за неутрални."
+            },
+            {
+              "label": "ШИРОКО",
+              "color": "green",
+              "description": "Equal-weight е на или над собствената си MA20, а equal/cap съотношението е с повече от +0.20% над MA20."
+            },
+            {
+              "label": "САМО ГИГАНТИ",
+              "color": "yellow",
+              "description": "Equal-weight е под собствената си MA20, а equal/cap съотношението е с повече от 0.20% под MA20."
+            },
+            {
+              "label": "БАЛАНС",
+              "color": "cyan",
+              "description": "Всички останали случаи. На точно ±0.20% статусът е баланс, макар процентната стойност да е жълта."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Данни и CLI параметри",
+          "items": [
+            {
+              "label": "--ma ema|sma|hybrid",
+              "color": "cyan",
+              "description": "Тип на MA20; по подразбиране EMA. При hybrid MA20 е EMA20."
+            },
+            {
+              "label": "-p / --period",
+              "color": "cyan",
+              "description": "Период на дневната история; по подразбиране 6mo."
+            },
+            {
+              "label": "Липсващи данни",
+              "color": "yellow",
+              "description": "Редът се пропуска, ако няма цени за някой от двата ETF-а или няма поне 21 общи дневни наблюдения."
+            },
+            {
+              "label": "--lang bg|en",
+              "color": "cyan",
+              "description": "Език на интерфейса."
+            },
+            {
+              "label": "--legend",
+              "color": "cyan",
+              "description": "Показва тази справка и излиза."
+            }
+          ]
+        }
+      ]
+    },
+    "en": {
+      "title": "SECTOR BREADTH LEGEND",
+      "sections": [
+        {
+          "type": "list",
+          "title": "What the table compares",
+          "items": [
+            {
+              "label": "SIGNATURE",
+              "color": "cyan",
+              "description": "An equal-weight ETF versus the capitalization-weighted ETF for the same market or sector."
+            },
+            {
+              "label": "STATUS",
+              "color": "cyan",
+              "description": "Combines the equal-weight ETF's position versus its own MA20 with the equal/cap ratio's position versus its MA20."
+            },
+            {
+              "label": "TODAY",
+              "color": "cyan",
+              "description": "Equal-weight ETF daily return minus cap-weight ETF daily return, in percentage points."
+            },
+            {
+              "label": "vs MA20",
+              "color": "cyan",
+              "description": "The equal-weight/cap-weight ratio's distance from the MA20 of that ratio; it is not the individual ETF's distance from its own MA20."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Colors for percentage values",
+          "items": [
+            {
+              "label": "> +0.20%",
+              "color": "green",
+              "description": "Positive difference above the neutral band."
+            },
+            {
+              "label": "-0.20% .. +0.20%",
+              "color": "yellow",
+              "description": "Neutral band, including exactly -0.20% and +0.20%."
+            },
+            {
+              "label": "< -0.20%",
+              "color": "red",
+              "description": "Negative difference below the neutral band."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Status rules",
+          "items": [
+            {
+              "label": "Equal/cap",
+              "color": "cyan",
+              "description": "Price of the equal-weight ETF divided by price of the cap-weight ETF. Above its own MA20, equal-weight is outperforming cap-weight; below it, cap-weight is outperforming equal-weight."
+            },
+            {
+              "label": "±0.20%",
+              "color": "cyan",
+              "description": "How far the current ratio is above or below its own MA20; values within this band are treated as neutral."
+            },
+            {
+              "label": "BROAD",
+              "color": "green",
+              "description": "Equal-weight is at or above its own MA20, and the equal/cap ratio is more than +0.20% above its MA20."
+            },
+            {
+              "label": "MEGA CAPS ONLY",
+              "color": "yellow",
+              "description": "Equal-weight is below its own MA20, and the equal/cap ratio is more than 0.20% below its MA20."
+            },
+            {
+              "label": "BALANCED",
+              "color": "cyan",
+              "description": "All other cases. At exactly ±0.20%, status is balanced although the percentage value is yellow."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Data and CLI options",
+          "items": [
+            {
+              "label": "--ma ema|sma|hybrid",
+              "color": "cyan",
+              "description": "MA20 type; defaults to EMA. MA20 is EMA20 in hybrid mode."
+            },
+            {
+              "label": "-p / --period",
+              "color": "cyan",
+              "description": "Daily history period; defaults to 6mo."
+            },
+            {
+              "label": "Missing data",
+              "color": "yellow",
+              "description": "A row is skipped if either ETF has no prices or fewer than 21 common daily observations are available."
+            },
+            {
+              "label": "--lang bg|en",
+              "color": "cyan",
+              "description": "Interface language."
+            },
+            {
+              "label": "--legend",
+              "color": "cyan",
+              "description": "Displays this reference and exits."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "ibkr_journal": {
+    "bg": {
+      "title": "ЛЕГЕНДА И ПАРАМЕТРИ НА IBKR JOURNAL",
+      "sections": [
+        {
+          "type": "list",
+          "title": "Режими на работа (-m / --mode)",
+          "items": [
+            {
+              "label": "o",
+              "color": "yellow",
+              "description": "Офлайн режим (по подразбиране) — чете само локалната SQLite база, без заявки към IBKR."
+            },
+            {
+              "label": "r",
+              "color": "cyan",
+              "description": "Онлайн (Real) — тегли нов Flex отчет за реалната сметка и обновява позициите."
+            },
+            {
+              "label": "d",
+              "color": "cyan",
+              "description": "Онлайн (Demo / Paper) — тегли нов Flex отчет за демо сметката."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Управление на Stop Loss, Take Profit и Break-Even (SYMBOL или CAMPAIGN_ID)",
+          "items": [
+            {
+              "label": "--sl TARGET SPEC...",
+              "color": "green",
+              "description": "Задава или обновява SL и заключва първоначалния 1R риск. Формат: 124.29 или 5@124.29 5@125.78."
+            },
+            {
+              "label": "--tp TARGET SPEC...",
+              "color": "green",
+              "description": "Задава или обновява TP стъпала. Формат: 135.00 или 5@135.00 5@142.00."
+            },
+            {
+              "label": "--be TARGET",
+              "color": "green",
+              "description": "Мести текущия SL на нетния вход (avg_entry + комисиони от IBKR), така че текущият риск да е 0R."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Период, история и общи параметри",
+          "items": [
+            {
+              "label": "--from YYYY-MM-DD",
+              "color": "cyan",
+              "description": "Начална дата за статистиката и обобщения P/L; таблицата със затворени кампании не се ограничава по дата (по подразбиране: 1 януари на текущата година)."
+            },
+            {
+              "label": "--to YYYY-MM-DD",
+              "color": "cyan",
+              "description": "Крайна дата за статистиката и обобщения P/L; таблицата със затворени кампании не се ограничава по дата (по подразбиране: днес)."
+            },
+            {
+              "label": "--all-time",
+              "color": "cyan",
+              "description": "Показва статистиката и обобщения P/L за цялата история без ограничение по дата."
+            },
+            {
+              "label": "--closed N|all",
+              "color": "cyan",
+              "description": "Брой затворени кампании в таблицата: 5 по подразбиране, 0 за скриване или all за всички."
+            },
+            {
+              "label": "--lang bg|en",
+              "color": "cyan",
+              "description": "Език на интерфейса."
+            },
+            {
+              "label": "--legend",
+              "color": "cyan",
+              "description": "Показва тази справка и излиза."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Колони и метрики",
+          "items": [
+            {
+              "label": "CAMPAIGN ID",
+              "color": "cyan",
+              "description": "Кодът се генерира от акаунт, тикер, дата на първия вход и пореден номер. Групира изпълненията до нетно количество 0."
+            },
+            {
+              "label": "BE (Break-Even)",
+              "color": "cyan",
+              "description": "Кампанията е BE при |R| ≤ 0.10, когато има записан първоначален риск; иначе при |нетен P/L| ≤ $1.50. BE кампаниите не участват в Win Rate."
+            },
+            {
+              "label": "КОМИС. / COMM",
+              "color": "cyan",
+              "description": "Платени комисиони на IBKR: за затворени кампании вход плюс изход, за отворени — натрупаните до момента."
+            },
+            {
+              "label": "1R (РИСК / RISK)",
+              "color": "cyan",
+              "description": "Първоначалният заключен риск; в скоби е текущият отворен риск или БЕЗ РИСК и заключената печалба в R."
+            },
+            {
+              "label": "R-MULT",
+              "color": "cyan",
+              "description": "Текущият нетен резултат след комисиони, измерен в единици първоначален риск (1R)."
+            },
+            {
+              "label": "ЖЪЛТО (BOLD)",
+              "color": "yellow",
+              "description": "При събитие Earnings / Ex-Dividend до 3 дни: R ≥ +1.3R или R ≤ +0.8R — висок гап риск."
+            },
+            {
+              "label": "ЖЪЛТО",
+              "color": "yellow",
+              "description": "При събитие Earnings / Ex-Dividend до 3 дни: +0.8R < R < +1.3R."
+            },
+            {
+              "label": "ЦИАН",
+              "color": "cyan",
+              "description": "Без близко събитие и R ≥ +1.8R; възможна преценка за SL към +1.0R или прибиране."
+            },
+            {
+              "label": "ЗЕЛЕНО / ЧЕРВЕНО",
+              "color": "green",
+              "description": "Без близко събитие: R > 0 е зелено, а R ≤ 0 е червено."
+            },
+            {
+              "label": "ЦЕЛ (% / R)",
+              "color": "cyan",
+              "description": "Разстояние до следващото активно TP стъпало в проценти и R-множител; показва ЦЕЛ! при достигане."
+            }
+          ]
+        }
+      ]
+    },
+    "en": {
+      "title": "IBKR JOURNAL LEGEND & PARAMETERS",
+      "sections": [
+        {
+          "type": "list",
+          "title": "Operation modes (-m / --mode)",
+          "items": [
+            {
+              "label": "o",
+              "color": "yellow",
+              "description": "Offline mode (default) — reads only the local SQLite database, with no IBKR requests."
+            },
+            {
+              "label": "r",
+              "color": "cyan",
+              "description": "Online (Real) — fetches a fresh Flex report for the real account and updates positions."
+            },
+            {
+              "label": "d",
+              "color": "cyan",
+              "description": "Online (Demo / Paper) — fetches a fresh Flex report for the paper account."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Stop Loss, Take Profit & Break-Even (SYMBOL or CAMPAIGN_ID)",
+          "items": [
+            {
+              "label": "--sl TARGET SPEC...",
+              "color": "green",
+              "description": "Sets or updates SL and locks the initial 1R risk. Format: 124.29 or 5@124.29 5@125.78."
+            },
+            {
+              "label": "--tp TARGET SPEC...",
+              "color": "green",
+              "description": "Sets or updates TP legs. Format: 135.00 or 5@135.00 5@142.00."
+            },
+            {
+              "label": "--be TARGET",
+              "color": "green",
+              "description": "Moves the current SL to net entry (avg_entry + IBKR commissions), making current risk 0R."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Period, history & shared options",
+          "items": [
+            {
+              "label": "--from YYYY-MM-DD",
+              "color": "cyan",
+              "description": "Start date for statistics and summarized P/L; the closed campaigns table is not date-filtered (default: January 1 of the current year)."
+            },
+            {
+              "label": "--to YYYY-MM-DD",
+              "color": "cyan",
+              "description": "End date for statistics and summarized P/L; the closed campaigns table is not date-filtered (default: today)."
+            },
+            {
+              "label": "--all-time",
+              "color": "cyan",
+              "description": "Shows statistics and summarized P/L for all history without date limits."
+            },
+            {
+              "label": "--closed N|all",
+              "color": "cyan",
+              "description": "Number of closed campaigns in the table: 5 by default, 0 to hide, or all."
+            },
+            {
+              "label": "--lang bg|en",
+              "color": "cyan",
+              "description": "Interface language."
+            },
+            {
+              "label": "--legend",
+              "color": "cyan",
+              "description": "Displays this reference and exits."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Columns & metrics",
+          "items": [
+            {
+              "label": "CAMPAIGN ID",
+              "color": "cyan",
+              "description": "Generated from account, ticker, first entry date, and sequence number. Groups executions until net quantity reaches 0."
+            },
+            {
+              "label": "BE (Break-Even)",
+              "color": "cyan",
+              "description": "A campaign is BE at |R| ≤ 0.10 when initial risk is recorded; otherwise at |net P/L| ≤ $1.50. BE campaigns are excluded from Win Rate."
+            },
+            {
+              "label": "COMM",
+              "color": "cyan",
+              "description": "IBKR commissions paid: entry plus exit for closed campaigns, accrued commissions so far for open campaigns."
+            },
+            {
+              "label": "1R (RISK)",
+              "color": "cyan",
+              "description": "Initial locked risk; in parentheses is current open risk or RISK-FREE and locked profit in R."
+            },
+            {
+              "label": "R-MULT",
+              "color": "cyan",
+              "description": "Current net result after commissions, measured in multiples of initial risk (1R)."
+            },
+            {
+              "label": "YELLOW (BOLD)",
+              "color": "yellow",
+              "description": "With an Earnings / Ex-Dividend event within 3 days: R ≥ +1.3R or R ≤ +0.8R — high gap risk."
+            },
+            {
+              "label": "YELLOW",
+              "color": "yellow",
+              "description": "With an Earnings / Ex-Dividend event within 3 days: +0.8R < R < +1.3R."
+            },
+            {
+              "label": "CYAN",
+              "color": "cyan",
+              "description": "With no near event and R ≥ +1.8R; consider moving SL to +1.0R or taking profit."
+            },
+            {
+              "label": "GREEN / RED",
+              "color": "green",
+              "description": "With no near event: R > 0 is green and R ≤ 0 is red."
+            },
+            {
+              "label": "GOAL (% / R)",
+              "color": "cyan",
+              "description": "Distance to the next active TP leg in percent and R multiple; shows HIT! when reached."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "swing_check": {
+    "bg": {
+      "title": "ЛЕГЕНДА НА SWING CHECK",
+      "sections": [
+        {
+          "type": "list",
+          "title": "Таблица и badge-ове",
+          "items": [
+            {
+              "label": "SIGNAL",
+              "color": "green",
+              "description": "ДА означава, че тикерът покрива условията за база, дръжка или пробив на избраната стратегия; НЕ означава, че е отхвърлен."
+            },
+            {
+              "label": "ATR% (SQZ)",
+              "color": "yellow",
+              "description": "ATR(14) като процент от цената и отношение ATR5/ATR14. ATR5 ползва последните пет бара, включително текущия; под 0.95x означава свиване на волатилността."
+            },
+            {
+              "label": "BAR (VOL)",
+              "color": "yellow",
+              "description": "Процентното тяло на последния бар (зелено при затваряне над отваряне, червено иначе) и обемът спрямо средния за 20 предходни сесии."
+            },
+            {
+              "label": "СИЛЕН ТРЕНД",
+              "color": "green",
+              "description": "Цената е над MA20, MA50 и MA200; средните са подредени MA20 > MA50 > MA200, а цената е до 9% над MA20."
+            },
+            {
+              "label": "РАНЕН / РЕЙНДЖ",
+              "color": "yellow",
+              "description": "Цената е над трите средни, но те не са напълно подредени във възходящ ред."
+            },
+            {
+              "label": "ПРЕГРЯЛА +X%",
+              "color": "yellow",
+              "description": "Цената е над MA50 и с повече от 9% над MA20."
+            },
+            {
+              "label": "СЛАБ ТРЕНД",
+              "color": "red",
+              "description": "Цената е на или под поне една от MA20, MA50 и MA200."
+            },
+            {
+              "label": "НОВ ВРЪХ / IPO",
+              "color": "green",
+              "description": "Цената е на нов връх за наличната история: под 210 бара се отбелязва като младо IPO, под 450 бара — като история под 2 години; иначе е нов 2-годишен връх."
+            },
+            {
+              "label": "2Г +X.XXR!",
+              "color": "red",
+              "description": "Старият 2-годишен връх е на по-малко от 1.5R над входа — близка потенциална съпротива."
+            },
+            {
+              "label": "6М / +X.XXR",
+              "color": "green",
+              "description": "Пробит е 120-бара връх, а разстоянието до 2-годишния връх е показано в R."
+            },
+            {
+              "label": "6М +X.XXR!",
+              "color": "yellow",
+              "description": "Старият 120-бара връх е на по-малко от 1.5R над входа."
+            },
+            {
+              "label": "+X.XXR чист",
+              "color": "green",
+              "description": "До 2-годишния връх има поне 1.5R потенциал."
+            },
+            {
+              "label": "ПРОБИВ! / ТРЕНДЛИНИЯ!",
+              "color": "green",
+              "description": "Потвърден активен пробив над базата или над низходяща трендлиния."
+            },
+            {
+              "label": "БАЗА / СЛАБ / КЪСЕН",
+              "color": "yellow",
+              "description": "База показва стегната консолидация; слаб пробив няма достатъчно силно затваряне; късен пробив е над 4% над тавана."
+            },
+            {
+              "label": "ПРОБИВ НАДОЛУ / ШИРОКА",
+              "color": "red",
+              "description": "Цената е под дъното на базата или диапазонът не покрива критерия за тясна консолидация."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Параметри на командния ред",
+          "items": [
+            {
+              "label": "TICKER...",
+              "color": "cyan",
+              "description": "Един или повече тикери за подробен технически план. Ако не подадеш тикер, се използва WMT."
+            },
+            {
+              "label": "--tickers TICKER...",
+              "color": "cyan",
+              "description": "Скрининг на списък от тикери; изисква --strategy."
+            },
+            {
+              "label": "--strategy",
+              "color": "cyan",
+              "description": "Стратегия за скрининг (задължителна с --tickers): {strategies}."
+            },
+            {
+              "label": "--risk USD",
+              "color": "cyan",
+              "description": "Риск за 1R в долари; по подразбиране 20."
+            },
+            {
+              "label": "--max-pos USD",
+              "color": "cyan",
+              "description": "Таван на размера на позицията в долари; 0 означава без таван."
+            },
+            {
+              "label": "--as-of YYYY-MM-DD",
+              "color": "cyan",
+              "description": "Историческа оценка към дата. Ако е подаден и --bars-back, --as-of има предимство."
+            },
+            {
+              "label": "--bars-back N",
+              "color": "cyan",
+              "description": "Изключва последните N търговски бара преди историческата оценка."
+            },
+            {
+              "label": "--all",
+              "color": "cyan",
+              "description": "С --tickers показва всички подадени тикери, включително отхвърлените, и причините за отхвърляне."
+            },
+            {
+              "label": "--details",
+              "color": "cyan",
+              "description": "С --tickers показва подробни планове и за кандидатите със SIGNAL = ДА."
+            },
+            {
+              "label": "--regime N",
+              "color": "cyan",
+              "description": "При стратегии с min_regime подава ръчно пазарния режим; ако липсва, се чете днешната стойност от базата. Историческият режим не се филтрира."
+            },
+            {
+              "label": "--ma ema|sma|hybrid",
+              "color": "cyan",
+              "description": "Режим на пълзящите средни; по подразбиране hybrid (EMA20 + SMA50 + SMA200)."
+            },
+            {
+              "label": "--lang bg|en",
+              "color": "cyan",
+              "description": "Език на интерфейса."
+            },
+            {
+              "label": "--legend",
+              "color": "cyan",
+              "description": "Показва тази справка и излиза."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "План и риск",
+          "items": [
+            {
+              "label": "ATR множител",
+              "color": "yellow",
+              "description": "В подробния план базовият ATR множител е 1.0x за стегната база, 1.25x за трендлиния и 1.5x за широк диапазон. При RSI > 68 или ATR% > 4.5% множителят се увеличава с 25%. В скрининга същата корекция разширява ATR частта на стопа за дръжка или трендлиния; базовият стоп е структурен. Структурното ниво може да наложи по-широк стоп."
+            },
+            {
+              "label": "Оптимален обем",
+              "color": "cyan",
+              "description": "Целевият риск за позицията е --risk; броят акции се ограничава допълнително от --max-pos, ако е зададен."
+            },
+            {
+              "label": "TP 2R / TP 3R",
+              "color": "cyan",
+              "description": "Нивата са на 2 и 3 пъти разстоянието между входа и техническия стоп. На TP 2R планът предвижда продажба на 50% и преместване на SL на break-even."
+            },
+            {
+              "label": "Нисък обем < 0.35x",
+              "color": "yellow",
+              "description": "При незатворена сесия обемът може да е непълен; пробвай --bars-back 1 за последния завършен бар."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Кратко описание на стратегиите",
+          "label_width": 12,
+          "items": [
+            {
+              "label": "strict",
+              "color": "green",
+              "description": "Най-стегнати бази и дръжки при подреден възходящ тренд; филтърът дава по-малко и по-строги кандидати."
+            },
+            {
+              "label": "balanced",
+              "color": "cyan",
+              "description": "Същият breakout подход с умерено по-широки допуски от strict."
+            },
+            {
+              "label": "wide",
+              "color": "yellow",
+              "description": "По-широк base/handle скрининг с по-висока волатилност; не изисква пълна подредба на средните, но цената остава над тях."
+            },
+            {
+              "label": "early",
+              "color": "yellow",
+              "description": "Ранен преход към Stage 2: цената е над MA200, MA50 се обръща нагоре, но акцията още е осезаемо под 6-месечния връх."
+            },
+            {
+              "label": "momentum",
+              "color": "green",
+              "description": "По-волатилни лидери близо до 6-месечен връх, с подредени средни и база или дръжка преди пробив."
+            },
+            {
+              "label": "reclaim",
+              "color": "cyan",
+              "description": "Пробив над низходяща трендлиния след корекция; допуска цената да е под MA200 и MA50 още леко да спада."
+            },
+            {
+              "label": "flag",
+              "color": "green",
+              "description": "Bull flag продължение: предходен импулс поне 12%, поне 6 бара корекция и пробив на низходящата линия; изисква режим поне 4/5."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Групиране и сравнение",
+          "label_width": 18,
+          "items": [
+            {
+              "label": "Trend following",
+              "color": "green",
+              "description": "strict, balanced, momentum и flag търсят продължение на възходящо движение чрез база, дръжка или bull flag."
+            },
+            {
+              "label": "По-широк breakout",
+              "color": "yellow",
+              "description": "wide запазва base/handle логиката, но допуска по-широки диапазони, повече волатилност и неподредени средни."
+            },
+            {
+              "label": "Ранно възстановяване",
+              "color": "yellow",
+              "description": "early търси бази при цена над MA200 и обръщаща нагоре MA50; reclaim търси конкретен пробив на низходяща трендлиния след корекция и може да е под MA200."
+            },
+            {
+              "label": "Momentum / flag",
+              "color": "cyan",
+              "description": "Може да се припокриват. momentum е по-широк скрининг на силни, волатилни лидери; flag изисква конкретно предходно рали и последващ флаг с пробив на линия."
+            },
+            {
+              "label": "Mean reversion",
+              "color": "cyan",
+              "description": "reclaim е най-близо до обръщане след корекция, но не е чисто връщане към средна — входът чака потвърден пробив на трендлиния."
+            }
+          ]
+        }
+      ]
+    },
+    "en": {
+      "title": "SWING CHECK LEGEND",
+      "sections": [
+        {
+          "type": "list",
+          "title": "Table and badges",
+          "items": [
+            {
+              "label": "SIGNAL",
+              "color": "green",
+              "description": "YES means the ticker meets the selected strategy criteria for a base, handle, or breakout; NO means it was rejected."
+            },
+            {
+              "label": "ATR% (SQZ)",
+              "color": "yellow",
+              "description": "ATR(14) as a percentage of price and ATR5/ATR14. ATR5 uses the latest five bars, including the current bar; below 0.95x indicates volatility contraction."
+            },
+            {
+              "label": "BAR (VOL)",
+              "color": "yellow",
+              "description": "Last bar body percentage (green when close is above open, red otherwise) and volume relative to the 20 preceding sessions."
+            },
+            {
+              "label": "STRONG TREND",
+              "color": "green",
+              "description": "Price is above MA20, MA50, and MA200; averages align MA20 > MA50 > MA200, and price is within 9% above MA20."
+            },
+            {
+              "label": "EARLY / RANGE",
+              "color": "yellow",
+              "description": "Price is above all three averages, but the averages are not fully aligned upward."
+            },
+            {
+              "label": "OVEREXTENDED +X%",
+              "color": "yellow",
+              "description": "Price is above MA50 and more than 9% above MA20."
+            },
+            {
+              "label": "WEAK TREND",
+              "color": "red",
+              "description": "Price is at or below at least one of MA20, MA50, and MA200."
+            },
+            {
+              "label": "NEW HIGH / IPO",
+              "color": "green",
+              "description": "Price is at a high for available history: under 210 bars is marked as a young IPO, under 450 bars as less than 2 years of history; otherwise it is a new 2-year high."
+            },
+            {
+              "label": "2Y +X.XXR!",
+              "color": "red",
+              "description": "The prior 2-year high is less than 1.5R above entry, indicating nearby potential resistance."
+            },
+            {
+              "label": "6M / +X.XXR",
+              "color": "green",
+              "description": "Price broke its 120-bar high; the distance to the 2-year high is shown in R."
+            },
+            {
+              "label": "6M +X.XXR!",
+              "color": "yellow",
+              "description": "The prior 120-bar high is less than 1.5R above entry."
+            },
+            {
+              "label": "+X.XXR clear",
+              "color": "green",
+              "description": "There is at least 1.5R of room to the 2-year high."
+            },
+            {
+              "label": "BREAKOUT! / TRENDLINE!",
+              "color": "green",
+              "description": "A confirmed active breakout above the base or a descending trendline."
+            },
+            {
+              "label": "BASE / WEAK / LATE",
+              "color": "yellow",
+              "description": "Base indicates tight consolidation; a weak breakout lacks a strong close; a late breakout is more than 4% above the ceiling."
+            },
+            {
+              "label": "BREAKDOWN / WIDE",
+              "color": "red",
+              "description": "Price is below the base low or the range fails the tight-consolidation criterion."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Command-line options",
+          "items": [
+            {
+              "label": "TICKER...",
+              "color": "cyan",
+              "description": "One or more tickers for a detailed technical plan. Defaults to WMT when no ticker is supplied."
+            },
+            {
+              "label": "--tickers TICKER...",
+              "color": "cyan",
+              "description": "Screen a list of tickers; requires --strategy."
+            },
+            {
+              "label": "--strategy",
+              "color": "cyan",
+              "description": "Screening strategy (required with --tickers): {strategies}."
+            },
+            {
+              "label": "--risk USD",
+              "color": "cyan",
+              "description": "1R risk in dollars; defaults to 20."
+            },
+            {
+              "label": "--max-pos USD",
+              "color": "cyan",
+              "description": "Position value cap in dollars; 0 means no cap."
+            },
+            {
+              "label": "--as-of YYYY-MM-DD",
+              "color": "cyan",
+              "description": "Evaluate historically as of a date. If both --as-of and --bars-back are set, --as-of takes precedence."
+            },
+            {
+              "label": "--bars-back N",
+              "color": "cyan",
+              "description": "Exclude the latest N trading bars from the historical evaluation."
+            },
+            {
+              "label": "--all",
+              "color": "cyan",
+              "description": "With --tickers, show every supplied ticker, including rejected tickers and rejection reasons."
+            },
+            {
+              "label": "--details",
+              "color": "cyan",
+              "description": "With --tickers, print detailed plans for candidates with SIGNAL = YES."
+            },
+            {
+              "label": "--regime N",
+              "color": "cyan",
+              "description": "For strategies with min_regime, supply the market regime manually; otherwise today’s value is read from the database. Historical runs do not apply the regime filter."
+            },
+            {
+              "label": "--ma ema|sma|hybrid",
+              "color": "cyan",
+              "description": "Moving average mode; defaults to hybrid (EMA20 + SMA50 + SMA200)."
+            },
+            {
+              "label": "--lang bg|en",
+              "color": "cyan",
+              "description": "Interface language."
+            },
+            {
+              "label": "--legend",
+              "color": "cyan",
+              "description": "Displays this reference and exits."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Plan and risk",
+          "items": [
+            {
+              "label": "ATR multiplier",
+              "color": "yellow",
+              "description": "In the detailed plan, the base ATR multiplier is 1.0x for a tight base, 1.25x for a trendline, and 1.5x for a wide range. RSI > 68 or ATR% > 4.5% increases it by 25%. In screening, the same adjustment widens the ATR part of handle or trendline stops; the base stop is structural. A structural level may require a wider stop."
+            },
+            {
+              "label": "Optimal size",
+              "color": "cyan",
+              "description": "Target position risk is --risk; share count is additionally capped by --max-pos when set."
+            },
+            {
+              "label": "TP 2R / TP 3R",
+              "color": "cyan",
+              "description": "Targets are 2 and 3 times the distance between entry and technical stop. At TP 2R, the plan calls for selling 50% and moving SL to break-even."
+            },
+            {
+              "label": "Low volume < 0.35x",
+              "color": "yellow",
+              "description": "Volume may be incomplete during an open session; try --bars-back 1 to use the latest completed bar."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Brief strategy descriptions",
+          "label_width": 12,
+          "items": [
+            {
+              "label": "strict",
+              "color": "green",
+              "description": "The tightest bases and handles in an aligned uptrend; the filter returns fewer, stricter candidates."
+            },
+            {
+              "label": "balanced",
+              "color": "cyan",
+              "description": "The same breakout approach with moderately wider tolerances than strict."
+            },
+            {
+              "label": "wide",
+              "color": "yellow",
+              "description": "A broader base/handle screen with higher volatility; full moving-average alignment is not required, but price must remain above the averages."
+            },
+            {
+              "label": "early",
+              "color": "yellow",
+              "description": "An early transition toward Stage 2: price is above MA200, MA50 is turning up, and the stock is still meaningfully below its 6-month high."
+            },
+            {
+              "label": "momentum",
+              "color": "green",
+              "description": "More volatile leaders near a 6-month high, with aligned averages and a base or handle before a breakout."
+            },
+            {
+              "label": "reclaim",
+              "color": "cyan",
+              "description": "A break above a descending trendline after a correction; price may still be below MA200 and MA50 may still be falling slightly."
+            },
+            {
+              "label": "flag",
+              "color": "green",
+              "description": "Bull flag continuation: a prior move of at least 12%, a pullback of at least 6 bars, and a break above the descending line; requires a regime of at least 4/5."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Grouping and comparison",
+          "label_width": 18,
+          "items": [
+            {
+              "label": "Trend following",
+              "color": "green",
+              "description": "strict, balanced, momentum, and flag seek continuation of an up move through a base, handle, or bull flag."
+            },
+            {
+              "label": "Broader breakout",
+              "color": "yellow",
+              "description": "wide keeps the base/handle logic but allows wider ranges, more volatility, and unaligned averages."
+            },
+            {
+              "label": "Early recovery",
+              "color": "yellow",
+              "description": "early looks for bases with price above MA200 and MA50 turning up; reclaim looks for a specific descending-trendline breakout after a correction and may be below MA200."
+            },
+            {
+              "label": "Momentum / flag",
+              "color": "cyan",
+              "description": "They can overlap. momentum is a broader screen for strong, volatile leaders; flag requires a specific prior rally followed by a flag and trendline break."
+            },
+            {
+              "label": "Mean reversion",
+              "color": "cyan",
+              "description": "reclaim is closest to a post-correction reversal, but it is not pure mean reversion—the entry waits for a confirmed trendline breakout."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "screen": {
+    "bg": {
+      "title": "ЛЕГЕНДА И КОМАНДИ В SCREEN",
+      "sections": [
+        {
+          "type": "list",
+          "title": "Обобщение на портфейла",
+          "items": [
+            {
+              "label": "Deposited",
+              "color": "cyan",
+              "description": "Капиталова база от cash движенията: вноски минус тегления, плюс дивиденти и лихви, с корекция за FX такси."
+            },
+            {
+              "label": "Withdrawn",
+              "color": "cyan",
+              "description": "Общо изтеглени средства."
+            },
+            {
+              "label": "Commissions",
+              "color": "cyan",
+              "description": "Натрупани комисиони по сделките и cash операциите."
+            },
+            {
+              "label": "Equity",
+              "color": "cyan",
+              "description": "Наличен кеш плюс текущата пазарна стойност на позициите."
+            },
+            {
+              "label": "Invested",
+              "color": "cyan",
+              "description": "Себестойност на текущите позиции: сумата, платена за наличните акции/дялове."
+            },
+            {
+              "label": "Market Cap",
+              "color": "cyan",
+              "description": "Общата текуща пазарна стойност на позициите в портфейла; тук не означава пазарната капитализация на компаниите."
+            },
+            {
+              "label": "Free Cash",
+              "color": "cyan",
+              "description": "Кешът минус сумата, разпределена за чакащи поръчки."
+            },
+            {
+              "label": "Allocated Cash",
+              "color": "cyan",
+              "description": "Обща стойност shares × price на чакащите поръчки от allocated_cash.json."
+            },
+            {
+              "label": "Cash weight",
+              "color": "cyan",
+              "description": "Кешът като процент от Equity."
+            },
+            {
+              "label": "Unrealized P/L",
+              "color": "cyan",
+              "description": "Нереализирана печалба/загуба по текущите позиции."
+            },
+            {
+              "label": "PL",
+              "color": "cyan",
+              "description": "Equity минус капиталовата база Deposited; включва реализирания и нереализирания резултат."
+            },
+            {
+              "label": "PL %",
+              "color": "cyan",
+              "description": "PL като процент от Deposited."
+            },
+            {
+              "label": "Performance inv.",
+              "color": "cyan",
+              "description": "PL като процент от Invested — себестойността на текущите позиции. При Invested = 0 се показва 0%."
+            },
+            {
+              "label": "TOTAL %",
+              "color": "cyan",
+              "description": "Нереализиран P/L като процент от себестойността на текущите позиции."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Таблица с чакащи поръчки и позиции",
+          "items": [
+            {
+              "label": "PPS",
+              "color": "cyan",
+              "description": "Зададена цена на чакащата поръчка."
+            },
+            {
+              "label": "Now",
+              "color": "cyan",
+              "description": "Текуща цена."
+            },
+            {
+              "label": "MA20 (Now%)",
+              "color": "cyan",
+              "description": "SMA20 и отклонението на текущата цена от нея."
+            },
+            {
+              "label": "ATR(14)",
+              "color": "cyan",
+              "description": "ATR(14) и ATR като процент от текущата цена."
+            },
+            {
+              "label": "PPS vs Now",
+              "color": "cyan",
+              "description": "Разлика между зададената и текущата цена в проценти и ATR; оцветява се зелено при разлика до ±1%."
+            },
+            {
+              "label": "PPS vs MA20",
+              "color": "cyan",
+              "description": "Разлика между зададената цена и SMA20 в проценти и ATR."
+            },
+            {
+              "label": "weight",
+              "color": "cyan",
+              "description": "Пазарната стойност на позицията като процент от стойността на всички позиции."
+            },
+            {
+              "label": "avg / shares",
+              "color": "cyan",
+              "description": "Средна себестойност на акция и текущо количество."
+            },
+            {
+              "label": "gain / %",
+              "color": "cyan",
+              "description": "Нереализирана печалба/загуба в пари и като процент от себестойността."
+            },
+            {
+              "label": "to breakeven",
+              "color": "cyan",
+              "description": "Процентът ръст, нужен от текущата цена до средната себестойност; 0% ако цената вече е над нея."
+            },
+            {
+              "label": "ref ticker / price",
+              "color": "cyan",
+              "description": "Референтни Yahoo тикери и цена с дневната промяна; управляват се с ref командите."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "CLI параметри при стартиране",
+          "items": [
+            {
+              "label": "--client NAME",
+              "color": "cyan",
+              "description": "Филтрира портфейла по име на клиент."
+            },
+            {
+              "label": "--account NAME|all",
+              "color": "cyan",
+              "description": "Филтрира по акаунт/брокер, например T212 или IBKR_JOINT; all показва всички."
+            },
+            {
+              "label": "--lang bg|en",
+              "color": "cyan",
+              "description": "Език на интерфейса."
+            },
+            {
+              "label": "--legend",
+              "color": "cyan",
+              "description": "Показва тази справка и излиза."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Интерактивни команди",
+          "items": [
+            {
+              "label": "all",
+              "color": "cyan",
+              "description": "Презарежда обобщението и таблиците за текущия филтър."
+            },
+            {
+              "label": "account [NAME|all]",
+              "color": "cyan",
+              "description": "Показва акаунтите или превключва между тях."
+            },
+            {
+              "label": "risk [PERIOD]",
+              "color": "cyan",
+              "description": "Изчислява риска за текущия филтър; по подразбиране периодът е 1y."
+            },
+            {
+              "label": "import t212 FILE.csv",
+              "color": "cyan",
+              "description": "Импортира Trading 212 CSV в базата."
+            },
+            {
+              "label": "import ibkr [PROFILE]",
+              "color": "cyan",
+              "description": "Тегли и импортира Flex отчет за IBKR; по подразбиране използва профила на IBKR_JOINT."
+            },
+            {
+              "label": "list [TICKER]",
+              "color": "cyan",
+              "description": "Показва всички сделки или сделките за избран тикер."
+            },
+            {
+              "label": "latest [N] [TICKERS]",
+              "color": "cyan",
+              "description": "Показва последните N сделки; N е 3 по подразбиране, а тикерите по подразбиране са SMH и EUNL."
+            },
+            {
+              "label": "since [DATE] [TICKERS]",
+              "color": "cyan",
+              "description": "Показва сделки от дата насам; поддържа YYYY-MM-DD, DD.MM.YYYY и DD.MM.YY. По подразбиране е от понеделник."
+            },
+            {
+              "label": "ref list|add|remove",
+              "color": "cyan",
+              "description": "Показва или управлява референтните Yahoo тикери. За конкретна борса използвай TICKER@EXCHANGE."
+            },
+            {
+              "label": "help / ?",
+              "color": "cyan",
+              "description": "Показва тази легенда вътре в интерактивния режим."
+            },
+            {
+              "label": "q",
+              "color": "cyan",
+              "description": "Излиза от интерактивния режим."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Агрегация",
+          "items": [
+            {
+              "label": "(ISIN, валута)",
+              "color": "cyan",
+              "description": "Позициите се обединяват по ISIN и валута, включително след FOP трансфер чрез trade_import.py --transfer."
+            }
+          ]
+        }
+      ]
+    },
+    "en": {
+      "title": "SCREEN LEGEND & COMMANDS",
+      "sections": [
+        {
+          "type": "list",
+          "title": "Portfolio summary",
+          "items": [
+            {
+              "label": "Deposited",
+              "color": "cyan",
+              "description": "Capital basis from cash movements: deposits minus withdrawals, plus dividends and interest, adjusted for FX fees."
+            },
+            {
+              "label": "Withdrawn",
+              "color": "cyan",
+              "description": "Total funds withdrawn."
+            },
+            {
+              "label": "Commissions",
+              "color": "cyan",
+              "description": "Accumulated commissions on trades and cash operations."
+            },
+            {
+              "label": "Equity",
+              "color": "cyan",
+              "description": "Available cash plus the current market value of positions."
+            },
+            {
+              "label": "Invested",
+              "color": "cyan",
+              "description": "Cost basis of current positions: the amount paid for currently held shares/units."
+            },
+            {
+              "label": "Market Cap",
+              "color": "cyan",
+              "description": "Total current market value of portfolio positions; this does not mean the companies’ market capitalization."
+            },
+            {
+              "label": "Free Cash",
+              "color": "cyan",
+              "description": "Cash minus the amount allocated to pending orders."
+            },
+            {
+              "label": "Allocated Cash",
+              "color": "cyan",
+              "description": "Total shares × price value of pending orders from allocated_cash.json."
+            },
+            {
+              "label": "Cash weight",
+              "color": "cyan",
+              "description": "Cash as a percentage of Equity."
+            },
+            {
+              "label": "Unrealized P/L",
+              "color": "cyan",
+              "description": "Unrealized profit or loss on current positions."
+            },
+            {
+              "label": "PL",
+              "color": "cyan",
+              "description": "Equity minus the Deposited capital basis; includes realized and unrealized results."
+            },
+            {
+              "label": "PL %",
+              "color": "cyan",
+              "description": "PL as a percentage of Deposited."
+            },
+            {
+              "label": "Performance inv.",
+              "color": "cyan",
+              "description": "PL as a percentage of Invested, the cost basis of current positions. Displays 0% when Invested = 0."
+            },
+            {
+              "label": "TOTAL %",
+              "color": "cyan",
+              "description": "Unrealized P/L as a percentage of current positions’ cost basis."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Pending orders and positions tables",
+          "items": [
+            {
+              "label": "PPS",
+              "color": "cyan",
+              "description": "Price set for the pending order."
+            },
+            {
+              "label": "Now",
+              "color": "cyan",
+              "description": "Current price."
+            },
+            {
+              "label": "MA20 (Now%)",
+              "color": "cyan",
+              "description": "SMA20 and the current price’s distance from it."
+            },
+            {
+              "label": "ATR(14)",
+              "color": "cyan",
+              "description": "ATR(14) and ATR as a percentage of current price."
+            },
+            {
+              "label": "PPS vs Now",
+              "color": "cyan",
+              "description": "Difference between order price and current price in percent and ATR; turns green when the difference is within ±1%."
+            },
+            {
+              "label": "PPS vs MA20",
+              "color": "cyan",
+              "description": "Difference between order price and SMA20 in percent and ATR."
+            },
+            {
+              "label": "weight",
+              "color": "cyan",
+              "description": "Position market value as a percentage of the total value of positions."
+            },
+            {
+              "label": "avg / shares",
+              "color": "cyan",
+              "description": "Average cost per share and current quantity."
+            },
+            {
+              "label": "gain / %",
+              "color": "cyan",
+              "description": "Unrealized profit or loss in money and as a percentage of cost basis."
+            },
+            {
+              "label": "to breakeven",
+              "color": "cyan",
+              "description": "Required rise from current price to average cost; 0% if price is already above it."
+            },
+            {
+              "label": "ref ticker / price",
+              "color": "cyan",
+              "description": "Reference Yahoo tickers and price with daily change; managed by the ref commands."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "CLI startup options",
+          "items": [
+            {
+              "label": "--client NAME",
+              "color": "cyan",
+              "description": "Filter the portfolio by client name."
+            },
+            {
+              "label": "--account NAME|all",
+              "color": "cyan",
+              "description": "Filter by account/broker, such as T212 or IBKR_JOINT; all shows all accounts."
+            },
+            {
+              "label": "--lang bg|en",
+              "color": "cyan",
+              "description": "Interface language."
+            },
+            {
+              "label": "--legend",
+              "color": "cyan",
+              "description": "Displays this reference and exits."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Interactive commands",
+          "items": [
+            {
+              "label": "all",
+              "color": "cyan",
+              "description": "Reloads the summary and tables for the current filter."
+            },
+            {
+              "label": "account [NAME|all]",
+              "color": "cyan",
+              "description": "Lists accounts or switches between them."
+            },
+            {
+              "label": "risk [PERIOD]",
+              "color": "cyan",
+              "description": "Calculates risk for the current filter; defaults to 1y."
+            },
+            {
+              "label": "import t212 FILE.csv",
+              "color": "cyan",
+              "description": "Imports a Trading 212 CSV into the database."
+            },
+            {
+              "label": "import ibkr [PROFILE]",
+              "color": "cyan",
+              "description": "Fetches and imports an IBKR Flex report; defaults to the IBKR_JOINT profile."
+            },
+            {
+              "label": "list [TICKER]",
+              "color": "cyan",
+              "description": "Shows all trades or trades for the selected ticker."
+            },
+            {
+              "label": "latest [N] [TICKERS]",
+              "color": "cyan",
+              "description": "Shows the latest N trades; N defaults to 3 and tickers default to SMH and EUNL."
+            },
+            {
+              "label": "since [DATE] [TICKERS]",
+              "color": "cyan",
+              "description": "Shows trades since a date; accepts YYYY-MM-DD, DD.MM.YYYY, and DD.MM.YY. Defaults to Monday."
+            },
+            {
+              "label": "ref list|add|remove",
+              "color": "cyan",
+              "description": "Lists or manages reference Yahoo tickers. Use TICKER@EXCHANGE to specify a listing."
+            },
+            {
+              "label": "help / ?",
+              "color": "cyan",
+              "description": "Displays this legend inside interactive mode."
+            },
+            {
+              "label": "q",
+              "color": "cyan",
+              "description": "Quits interactive mode."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Aggregation",
+          "items": [
+            {
+              "label": "(ISIN, currency)",
+              "color": "cyan",
+              "description": "Positions are grouped by ISIN and currency, including after FOP transfers via trade_import.py --transfer."
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

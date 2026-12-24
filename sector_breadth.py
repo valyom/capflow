@@ -1,9 +1,21 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from dataclasses import dataclass
 
-from help_prints import (GREEN, YELLOW, RED, CYAN,BOLD,RESET, pad_ansi)
+from help_prints import (
+    GREEN,
+    YELLOW,
+    RED,
+    CYAN,
+    BOLD,
+    RESET,
+    add_common_arguments,
+    handle_common_arguments,
+    pad_ansi,
+)
+from i18n import configure_from_argv, tr
 from indicators import MAMode, add_ma_argument, compute_equal_weight_breadth
 from prices import fetch_close_history
 
@@ -17,6 +29,16 @@ EQUAL_WEIGHT_PAIRS: list[tuple[str, str, str]] = [
     ("RSPH", "XLV", "Здравеопазване: равно претеглен (RSPH) vs гиганти (XLV -> XDWH)"),
     ("RSPS", "XLP", "Основни стоки: равно претеглен (RSPS) vs гиганти (XLP -> XDWS)"),
 ]
+
+EQUAL_WEIGHT_LABELS_EN = {
+    ("RSP", "SPY"): "S&P 500: equal-weight (RSP) vs mega caps (SPY)",
+    ("QQQE", "QQQ"): "Nasdaq-100: equal-weight (QQQE) vs mega caps (QQQ)",
+    ("RSPC", "XLC"): "Communications: equal-weight (RSPC) vs mega caps (XLC)",
+    ("RSPT", "XLK"): "Technology: equal-weight (RSPT) vs mega caps (XLK)",
+    ("RSPD", "XLY"): "Consumer discretionary: equal-weight (RSPD) vs mega caps (XLY)",
+    ("RSPH", "XLV"): "Healthcare: equal-weight (RSPH) vs mega caps (XLV -> XDWH)",
+    ("RSPS", "XLP"): "Consumer staples: equal-weight (RSPS) vs mega caps (XLP -> XDWS)",
+}
 
 NEUTRAL_BAND_PCT = 0.20
 
@@ -62,13 +84,13 @@ def fetch_sector_breadth(
             continue
 
         if metrics.eq_above_ma20 and metrics.ratio_vs_ma20_pct > NEUTRAL_BAND_PCT:
-            status = f"широко ({eq})"
+            status = tr(f"широко ({eq})", f"broad participation ({eq})")
             status_color = GREEN
         elif not metrics.eq_above_ma20 and metrics.ratio_vs_ma20_pct < -NEUTRAL_BAND_PCT:
-            status = f"само гиганти ({cap})"
+            status = tr(f"само гиганти ({cap})", f"mega caps only ({cap})")
             status_color = YELLOW
         else:
-            status = "баланс"
+            status = tr("баланс", "balanced")
             status_color = CYAN
 
         rows.append(
@@ -79,7 +101,7 @@ def fetch_sector_breadth(
                 day_diff_pct=metrics.day_diff_pct,
                 ratio_vs_ma20_pct=metrics.ratio_vs_ma20_pct,
                 ma20_label=metrics.ma20_label,
-                label=label,
+                label=tr(label, EQUAL_WEIGHT_LABELS_EN.get((eq, cap), label)),
             )
         )
     return rows
@@ -90,15 +112,15 @@ def _fmt_diff_pct(val: float) -> str:
     return f"{col}{val:>+6.2f}%{RESET}"
 
 
-def print_sector_breadth(rows: list[SectorBreadthRow]) -> None:
-    ma_lbl = rows[0].ma20_label if rows else "EMA20"
-    print(f"\n{BOLD}=== ШИРИНА В КОНЦЕНТРИРАНИТЕ СЕКТОРИ (EQUAL vs CAP WEIGHT) ==={RESET}")
+def print_sector_breadth(rows: list[SectorBreadthRow], ma_mode: MAMode = "ema") -> None:
+    ma_lbl = rows[0].ma20_label if rows else ("SMA20" if ma_mode == "sma" else "EMA20")
+    print(f"\n{BOLD}=== {tr('ШИРИНА В КОНЦЕНТРИРАНИТЕ СЕКТОРИ (EQUAL vs CAP WEIGHT)', 'BREADTH IN CONCENTRATED SECTORS (EQUAL vs CAP WEIGHT)')} ==={RESET}")
     hdr = (
-        f"{pad_ansi('СИГНАТУРА', 15)} "
-        f"{pad_ansi('СТАТУС', 22)} "
-        f"{pad_ansi('ДНЕС', 8, '>')} "
+        f"{pad_ansi(tr('СИГНАТУРА', 'SIGNATURE'), 15)} "
+        f"{pad_ansi(tr('СТАТУС', 'STATUS'), 22)} "
+        f"{pad_ansi(tr('ДНЕС', 'TODAY'), 8, '>')} "
         f"{pad_ansi(f'vs {ma_lbl}', 9, '>')} "
-        f"СРАВНЕНИЕ"
+        f"{tr('СРАВНЕНИЕ', 'COMPARISON')}"
     )
     print(BOLD + hdr + RESET)
     print("-" * 122)
@@ -114,8 +136,19 @@ def print_sector_breadth(rows: list[SectorBreadthRow]) -> None:
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Equal-weight vs cap-weight sector breadth")
+    configure_from_argv(sys.argv)
+    parser = argparse.ArgumentParser(
+        description=tr("Ширина на пазара: equal-weight спрямо cap-weight", "Equal-weight vs cap-weight sector breadth")
+    )
     add_ma_argument(parser, default="ema")
-    parser.add_argument("-p", "--period", default="6mo", help="History period (default: 6mo)")
+    parser.add_argument(
+        "-p",
+        "--period",
+        default="6mo",
+        help=tr("Период на историята (по подразбиране: 6mo)", "History period (default: 6mo)"),
+    )
+    add_common_arguments(parser)
     args = parser.parse_args()
-    print_sector_breadth(fetch_sector_breadth(period=args.period, ma_mode=args.ma))
+    handle_common_arguments(args, parser, "sector_breadth")
+    rows = fetch_sector_breadth(period=args.period, ma_mode=args.ma)
+    print_sector_breadth(rows, ma_mode=args.ma)

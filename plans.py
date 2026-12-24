@@ -5,7 +5,17 @@ import datetime
 import sys
 
 from event_cache import GAP_EVENT_LABELS, get_upcoming_events
-from help_prints import GREEN, YELLOW, CYAN, RED, BOLD, RESET, pad_ansi
+from help_prints import (
+    GREEN,
+    YELLOW,
+    CYAN,
+    RED,
+    BOLD,
+    RESET,
+    pad_ansi,
+    add_common_arguments,
+    handle_common_arguments,
+)
 from i18n import configure_from_argv, tr
 from prices import fetch_live_prices_with_bar_directions as fetch_live_prices
 from journal_store import JournalStore, TradePlanDTO
@@ -547,29 +557,6 @@ def show_history(
     hit_rate = (exec_cnt / total * 100.0) if total > 0 else 0.0
     print(f"{tr('Общо', 'Total')}: {total} | {GREEN}EXECUTED: {exec_cnt} ({hit_rate:.0f}%){RESET} | {YELLOW}EXPIRED: {exp_cnt}{RESET}")
 
-def print_plans_legend() -> None:
-    print(f"\n{BOLD}=== {tr('ЛЕГЕНДА И ПАРАМЕТРИ НА PLANS', 'PLANS LEGEND & PARAMETERS')} ==={RESET}")
-    print("-" * 92)
-    print(f"{BOLD}1. {tr('Управление на планове', 'Plan Management')}:{RESET}")
-    print(f"  {GREEN}--add TICKER{RESET}        : {tr('Нов план (изисква --qty, --plan и --sl за SWING)', 'New plan (requires --qty, --plan, and --sl for SWING)')}")
-    print(f"  {CYAN}--edit ID{RESET}           : {tr('Редакция на съществуващ план по ID', 'Edit an existing plan by ID')}")
-    print(f"  {GREEN}--done ID [--entry]{RESET} : {tr('Маркира чакащ план като EXECUTED (--avg е синоним на --entry)', 'Mark pending plan as EXECUTED (--avg aliases --entry)')}")
-    print(f"  {YELLOW}--cancel ID{RESET}         : {tr('Маркира чакащ план като EXPIRED', 'Mark pending plan as EXPIRED')}")
-    print(f"  {RED}--purge ID{RESET}          : {tr('Изтрива план без остатък', 'Permanently delete a plan')}")
-
-    print(f"\n{BOLD}2. {tr('Филтри, събития и история', 'Filters, Events & History')}:{RESET}")
-    print(f"  {CYAN}-t / --type S|L{RESET}     : {tr('Тип на плана: SWING (S) или LONG / ETF (L)', 'Plan type: SWING (S) or LONG / ETF (L)')}")
-    print(f"  {CYAN}-m / --mode R|D{RESET}     : {tr('Режим: R (Real) или D (Demo)', 'Mode: R (Real) or D (Demo)')}")
-    print(f"  {CYAN}--check-earnings{RESET}    : {tr('Проверява Earnings Date и Ex-Dividend Date до 14 дни през дневния кеш', 'Checks Earnings Date and Ex-Dividend Date within 14 days via daily cache')}")
-    print(f"  {CYAN}--history{RESET}           : {tr('История без EXPIRED планове (--days N, --months N или --all-time)', 'History excluding EXPIRED plans (--days N, --months N, or --all-time)')}")
-    print(f"  {CYAN}--expired{RESET}           : {tr('Показва само EXPIRED планове; с --history показва всички архивирани планове', 'Shows only EXPIRED plans; with --history shows all archived plans')}")
-    print(f"  {tr('Бележка: --history и --expired не се комбинират с операции за промяна на планове (--add, --edit, --done, --cancel, --purge).', 'Note: --history and --expired cannot be combined with plan-changing actions (--add, --edit, --done, --cancel, --purge).')}")
-    print(f"  {CYAN}--legend{RESET}            : {tr('Показва тази справка и излиза', 'Displays this reference and exits')}")
-
-    print(f"\n{BOLD}3. {tr('Цветови тагове в --note', 'Inline Color Tags in --note')}:{RESET}")
-    print(f"  • {GREEN}[g]...[/g]{RESET}, {YELLOW}[y]...[/y]{RESET}, {RED}[r]...[/r]{RESET}, {CYAN}[c]...[/c]{RESET}")
-    print("-" * 92)
-
 if __name__ == "__main__":
     configure_from_argv(sys.argv)
     parser = argparse.ArgumentParser(description="Swing & Long Trade Plans Manager")
@@ -594,13 +581,11 @@ if __name__ == "__main__":
     parser.add_argument("--days", type=int, default=None, help="Брой дни назад за --history (по подразбиране 30)")
     parser.add_argument("--months", type=int, default=None, help="Брой месеци назад за --history")
     parser.add_argument("--all-time", action="store_true", help="Покажи цялата история без ограничение по дата")
-    parser.add_argument("--legend", action="store_true", help=tr("Показва двуезична легенда и излиза", "Show bilingual legend and exit"))
+    add_common_arguments(parser)
     
     args = parser.parse_args()
 
-    if args.legend:
-        print_plans_legend()
-        sys.exit(0)
+    handle_common_arguments(args, parser, "plans")
 
     history_mode = args.history or args.expired
     mutation_requested = any(

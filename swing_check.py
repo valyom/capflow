@@ -8,7 +8,17 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
  
-from help_prints import GREEN, YELLOW, CYAN, RED, BOLD, RESET, pad_ansi, print_swing_check_legend
+from help_prints import (
+    GREEN,
+    YELLOW,
+    CYAN,
+    RED,
+    BOLD,
+    RESET,
+    add_common_arguments,
+    handle_common_arguments,
+    pad_ansi,
+)
 from i18n import configure_from_argv, tr
 from indicators import add_ma_argument, compute_indicators
 from regime_cache import JournalRegimeCacheBackend, today_iso
@@ -151,7 +161,7 @@ def evaluate_swing_candidate(
     tr3 = (low - close.shift(1)).abs()
     true_range = pd.concat([tr1, tr2, tr3], axis=1).max(axis=1)
     atr14 = ind.atr14
-    atr5  = float(true_range.iloc[-6:-1].mean())
+    atr5  = float(true_range.iloc[-5:].mean())
     atr_pct = atr14 / curr_p
     vol_contraction = atr5 / atr14 if atr14 > 0 else 1.0
 
@@ -175,7 +185,7 @@ def evaluate_swing_candidate(
             trend_status = f"{GREEN}{tr(f'СИЛЕН ВЪЗХОДЯЩ ТРЕНД (Подредени {ind.summary}, не е прегряла)', f'STRONG UPTREND (Aligned {ind.summary}, not overextended)')}{RESET}"
             trend_badge  = f"{GREEN}{tr('СИЛЕН ТРЕНД', 'STRONG TREND')}{RESET}"
         else:
-            trend_status = f"{YELLOW}{tr(f'РАННО ВЪЗСТАНОВЯВАНЕ / РЕЙНДЖ (Над {ind.summary}, но {ind.lbl50} < {ind.lbl200})', f'EARLY RECOVERY / RANGE (Above {ind.summary}, but {ind.lbl50} < {ind.lbl200})')}{RESET}"
+            trend_status = f"{YELLOW}{tr(f'РАННО ВЪЗСТАНОВЯВАНЕ / РЕЙНДЖ (Над {ind.summary}, но средните не са напълно подредени)', f'EARLY RECOVERY / RANGE (Above {ind.summary}, but the averages are not fully aligned)')}{RESET}"
             trend_badge  = f"{YELLOW}{tr('РАНЕН / РЕЙНДЖ', 'EARLY / RANGE')}{RESET}"
     elif curr_p > ma50 and d20 > 0.09:
         trend_status = f"{YELLOW}{tr(f'ПРЕГРЯЛА НАД {ind.lbl20}', f'OVEREXTENDED ABOVE {ind.lbl20}')} ({d20:+.1%}) -> {tr('Твърде далеч от базата!', 'Too far extended from base!')}{RESET}"
@@ -283,16 +293,19 @@ def evaluate_swing_candidate(
             f"Buy Stop (STP) at {entry_price:.2f} $",
         )
 
-    atr_mult = 1.25 if (rsi_14 > 68.0 or atr_pct > 0.045) else 1.0
+    stress_atr_mult = 1.25 if (rsi_14 > 68.0 or atr_pct > 0.045) else 1.0
     structural_sl = round(box_low - buffer, 2)
-    min_atr_sl    = round(entry_price - atr14, 2)
-    if (is_tl_mode and tl_bo) or (not is_tight and tl_bo):
+    uses_trendline_stop = (is_tl_mode and tl_bo) or (not is_tight and tl_bo)
+    base_atr_mult = 1.25 if uses_trendline_stop else (1.0 if is_tight else 1.5)
+    atr_mult = base_atr_mult * stress_atr_mult
+    min_atr_sl = round(entry_price - atr_mult * atr14, 2)
+    if uses_trendline_stop:
         low_5d = float(low.iloc[-6:-1].min())
-        stop_price = round(max(low_5d - 0.05, entry_price - 1.25 * atr14), 2)
+        stop_price = round(max(low_5d - 0.05, entry_price - atr_mult * atr14), 2)
     elif is_tight:
         stop_price = min(structural_sl, min_atr_sl)
     else:
-        stop_price = round(entry_price - 1.5 * atr14, 2)
+        stop_price = round(entry_price - atr_mult * atr14, 2)
 
     stop_dist = max(entry_price - stop_price, 0.01)
     stop_pct  = stop_dist / entry_price
@@ -627,8 +640,9 @@ def classify_swing_candidate(
             f"Volatility: ATR% is outside range ({atr_pct:.1%}; {min_atr_pct:.1%}–{max_atr_pct:.1%})",
         )
 
-    atr5 = float(true_range.rolling(5).mean().iloc[-1])
+    atr5 = float(true_range.iloc[-5:].mean())
     atr_ratio = atr5 / atr14
+    stress_atr_mult = 1.25 if (ind.rsi14 > 68.0 or atr_pct > 0.045) else 1.0
     avg_vol20 = float(volume.iloc[-21:-1].mean())
 
     bar_range = max(float(high.iloc[-1]) - float(low.iloc[-1]), 1e-6)
@@ -672,7 +686,7 @@ def classify_swing_candidate(
                 "Trendline/flag strategy: no fresh break above the downtrend line",
             )
         flag_low = float(low.iloc[-(tl_min_bars + 1):-1].min())
-        stop_price = max(flag_low - 0.05, curr_p - 1.25 * atr14)
+        stop_price = max(flag_low - 0.05, curr_p - 1.25 * stress_atr_mult * atr14)
         stop_dist = curr_p - stop_price
         stop_pct = stop_dist / curr_p
         raw_shares = int(risk_usd / stop_dist) if stop_dist > 0 else 0
@@ -729,7 +743,7 @@ def classify_swing_candidate(
     if cond_base:
         stop_price = low_10d - 0.10
     else:
-        stop_price = max(low_5d - 0.05, entry_price - 1.25 * atr14)
+        stop_price = max(low_5d - 0.05, entry_price - 1.25 * stress_atr_mult * atr14)
 
     stop_dist = entry_price - stop_price
     stop_pct = stop_dist / entry_price
@@ -818,6 +832,7 @@ if __name__ == "__main__":
 
     configure_from_argv(sys.argv)
     parser = argparse.ArgumentParser(description="Swing Breakout Scanner")
+    add_common_arguments(parser)
     parser.add_argument("ticker", nargs="*", help="Един или повече тикери за технически план без стратегия (напр. MU NVDA ANET)")
     parser.add_argument(
         "--tickers",
@@ -836,7 +851,10 @@ if __name__ == "__main__":
         "--strategy",
         choices=list(STRATEGIES.keys()),
         default=None,
-        help="Стратегия за филтрация (задължителна при --tickers): strict, balanced, wide, early, momentum, reclaim",
+        help=tr(
+            f"Стратегия за филтрация (задължителна при --tickers): {', '.join(STRATEGIES)}",
+            f"Screening strategy (required with --tickers): {', '.join(STRATEGIES)}",
+        ),
     )
     parser.add_argument(
         "--as-of",
@@ -848,11 +866,6 @@ if __name__ == "__main__":
         type=int,
         default=0,
         help="Отрежи последните N търговски дни за тест назад във времето (напр. --bars-back 1)",
-    )
-    parser.add_argument(
-        "--legend",
-        action="store_true",
-        help="Отпечатва легенда за кратките баджове в табличния режим",
     )
     parser.add_argument("--all", action="store_true", help="Показва всички подадени тикери в таблицата, дори извън филтъра")
     parser.add_argument(
@@ -869,12 +882,14 @@ if __name__ == "__main__":
 
     add_ma_argument(parser)
     args = parser.parse_args()
+    handle_common_arguments(
+        args,
+        parser,
+        "swing_check",
+        context={"strategies": ", ".join(STRATEGIES)},
+    )
 
     period = "2y"
-    if args.legend:
-        print_swing_check_legend()
-        if not args.tickers and not args.ticker:
-            sys.exit(0)
 
     if args.tickers and not args.strategy:
         parser.error(tr("Параметърът --strategy е задължителен при използване на --tickers!", "--strategy is required when using --tickers!"))
