@@ -428,6 +428,22 @@
               "description": "Показва тази справка и излиза."
             }
           ]
+        },
+        {
+          "type": "list",
+          "title": "Правила за показване и кеш",
+          "items": [
+            {
+              "label": "P/E (e / F)",
+              "color": "yellow",
+              "description": "При REIT показва P/FFO (F); при липсващо TTM P/E или TTM P/E > 100 минава на Forward P/E (e)."
+            },
+            {
+              "label": "TTL и отчети",
+              "color": "cyan",
+              "description": "Кешът важи 30 дни и се обновява автоматично 2 дни след преминала Earnings Date."
+            }
+          ]
         }
       ]
     },
@@ -619,6 +635,22 @@
               "label": "--legend",
               "color": "cyan",
               "description": "Displays this reference and exits."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "title": "Display and cache rules",
+          "items": [
+            {
+              "label": "P/E (e / F)",
+              "color": "yellow",
+              "description": "Shows P/FFO (F) for REITs; switches to Forward P/E (e) when TTM P/E is missing or > 100."
+            },
+            {
+              "label": "TTL and earnings",
+              "color": "cyan",
+              "description": "Cache stays valid for 30 days and refreshes automatically 2 days after a passed Earnings Date."
             }
           ]
         }
