@@ -2110,6 +2110,11 @@
               "label": "Нисък обем < 0.35x",
               "color": "yellow",
               "description": "При незатворена сесия обемът може да е непълен; пробвай --bars-back 1 за последния завършен бар."
+            },
+            {
+              "label": "stage1_base",
+              "color": "yellow",
+              "description": "При ранен преход Стадий 1 -> 2 ползвай 0.5R риск (демо/наблюдение) и проверявай за близки отчети или дивиденти през CalendarCacheBackend."
             }
           ]
         },
@@ -2152,6 +2157,11 @@
               "label": "flag",
               "color": "green",
               "description": "Bull flag продължение: предходен импулс поне 12%, поне 6 бара корекция и пробив на низходящата линия; изисква режим поне 4/5."
+            },
+            {
+              "label": "stage1_base",
+              "color": "yellow",
+              "description": "Преход Стадий 1 -> 2: плоска база (25д диапазон <= 16%) и пробив на трендлиния над MA20/MA50, докато MA50 още изостава (до -9.0% за 20 дни)."
             }
           ]
         },
@@ -2173,9 +2183,8 @@
             {
               "label": "Ранно възстановяване",
               "color": "yellow",
-              "description": "early търси бази при цена над MA200 и обръщаща нагоре MA50; reclaim търси конкретен пробив на низходяща трендлиния след корекция и може да е под MA200."
-            },
-            {
+              "description": "early търси бази при цена над MA200 и обръщаща нагоре MA50; reclaim търси пробив на низходяща трендлиния след корекция и може да е под MA200; stage1_base лови ранен изход от плоска база (<= 16% за 25 дни) при все още изоставаща MA50."
+            },            {
               "label": "Momentum / flag",
               "color": "cyan",
               "description": "Може да се припокриват. momentum е по-широк скрининг на силни, волатилни лидери; flag изисква конкретно предходно рали и последващ флаг с пробив на линия."
@@ -2367,6 +2376,11 @@
               "label": "Low volume < 0.35x",
               "color": "yellow",
               "description": "Volume may be incomplete during an open session; try --bars-back 1 to use the latest completed bar."
+            }, 
+            {
+              "label": "stage1_base",
+              "color": "yellow",
+              "description": "For early Stage 1 -> 2 transitions, use 0.5R risk (demo/watchlist) and check for upcoming earnings or ex-dividend dates via CalendarCacheBackend."
             }
           ]
         },
@@ -2409,6 +2423,11 @@
               "label": "flag",
               "color": "green",
               "description": "Bull flag continuation: a prior move of at least 12%, a pullback of at least 6 bars, and a break above the descending line; requires a regime of at least 4/5."
+            },
+            {
+              "label": "stage1_base",
+              "color": "yellow",
+              "description": "Stage 1 -> 2 transition: flat base (25d range <= 16%) and trendline break above MA20/MA50 while MA50 still lags (down to -9.0% over 20 days)."
             }
           ]
         },
@@ -2430,7 +2449,7 @@
             {
               "label": "Early recovery",
               "color": "yellow",
-              "description": "early looks for bases with price above MA200 and MA50 turning up; reclaim looks for a specific descending-trendline breakout after a correction and may be below MA200."
+              "description": "early looks for bases with price above MA200 and MA50 turning up; reclaim looks for a descending-trendline breakout after a correction and may be below MA200; stage1_base targets an early exit from a flat base (<= 16% over 25 days) while MA50 still lags."
             },
             {
               "label": "Momentum / flag",
